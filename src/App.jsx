@@ -2,14 +2,20 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Cloud,
-  Flag,
+  Download,
+  Flame,
   Footprints,
   Gauge,
+  History,
   LocateFixed,
   LogOut,
+  Moon,
+  Pause,
   Play,
   Settings,
   Square,
+  Sun,
+  Target,
   Trash2,
   Trophy,
   User,
@@ -28,6 +34,7 @@ import {
   formatDuration,
   formatPace,
 } from './geo/runGuard';
+import { downloadRunShareCard } from './geo/shareCard';
 import { fogSound } from './geo/sound';
 import {
   broadcastRunnerPresence,
@@ -70,6 +77,16 @@ function loadRunHistory() {
   return [];
 }
 
+function timeAgoLabel(ts) {
+  if (!ts) return '방금 전';
+  const min = Math.floor((Date.now() - ts) / 60000);
+  if (min < 1) return '방금 전';
+  if (min < 60) return `${min}분 전`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}시간 전`;
+  return `${Math.floor(hr / 24)}일 전`;
+}
+
 export default function App() {
   const [user, setUser] = useState(null);
   const myOwnerId = user?.id || getLocalUid();
@@ -79,11 +96,15 @@ export default function App() {
   const [runHistory, setRunHistory] = useState(() => loadRunHistory());
   const [position, setPosition] = useState(DEFAULT_POS);
   const [placeName, setPlaceName] = useState('위치 확인 중...');
+  const [darkMap, setDarkMap] = useState(true);
   const [followUser, setFollowUser] = useState(true);
   const [toast, setToast] = useState(null);
 
   // Active running session state
   const [isRunning, setIsRunning] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [confirmStop, setConfirmStop] = useState(false);
+  const [goalKm, setGoalKm] = useState(3);
   const [runPath, setRunPath] = useState([]);
   const [runElapsedSec, setRunElapsedSec] = useState(0);
   const [runDistanceM, setRunDistanceM] = useState(0);
@@ -92,13 +113,15 @@ export default function App() {
   const [sessionStolen, setSessionStolen] = useState(0);
   const [sessionLoopBonus, setSessionLoopBonus] = useState(0);
 
-  // Indoor testing simulator (tucked cleanly inside Settings sheet so main UI stays 100% pure!)
+  // Indoor testing simulator
   const [simMode, setSimMode] = useState(false);
-  const [simSpeedKmh, setSimSpeedKmh] = useState(10.5); // 10.5 = Running, 38 = Car cheat test!
+  const [simSpeedKmh, setSimSpeedKmh] = useState(10.5);
 
-  // Modals & Live Multiplayer State
+  // Modals & Popups
   const [showSettings, setShowSettings] = useState(false);
   const [showRank, setShowRank] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [selectedHex, setSelectedHex] = useState(null);
   const [liveRunners, setLiveRunners] = useState([]);
   const [runSummary, setRunSummary] = useState(null);
 
@@ -109,7 +132,12 @@ export default function App() {
   const lastGeoRef = useRef({ lat: DEFAULT_POS.lat, lng: DEFAULT_POS.lng });
   const runPathRef = useRef([]);
   const loopTriggeredRef = useRef(false);
+  const lastKmAnnouncedRef = useRef(0);
+  const goalReachedRef = useRef(false);
   const simAnimRef = useRef(null);
+  const pausedRef = useRef(false);
+
+  pausedRef.current = isPaused;
 
   const showToast = (msg) => {
     setToast(msg);
@@ -118,14 +146,13 @@ export default function App() {
     }, 2600);
   };
 
-  // Persist territories locally
   useEffect(() => {
     try {
       localStorage.setItem(TERRITORY_KEY, JSON.stringify(territories));
     } catch {}
   }, [territories]);
 
-  // Auth & Shared Multiplayer Territories sync from Supabase
+  // Auth & Realtime Multiplayer Sync
   useEffect(() => {
     if (!supabase) return;
     supabase.auth.getSession().then(({ data: s }) => setUser(s.session?.user || null));
@@ -137,7 +164,6 @@ export default function App() {
       }
     });
 
-    // Live multiplayer territory steals + live running players on map!
     const ch = subscribeHexRealtime(myOwnerId, {
       onTerritoryChange: (change) => {
         setTerritories((cur) => {
@@ -166,10 +192,9 @@ export default function App() {
     };
   }, [myOwnerId]);
 
-  // Broadcast my live position while running so nearby runners see me!
   useEffect(() => {
     if (!realtimeChannelRef.current) return;
-    if (isRunning) {
+    if (isRunning && !isPaused) {
       broadcastRunnerPresence(realtimeChannelRef.current, {
         running: true,
         name: myOwnerName,
@@ -180,16 +205,16 @@ export default function App() {
     } else {
       broadcastRunnerPresence(realtimeChannelRef.current, { running: false });
     }
-  }, [isRunning, position.lat, position.lng, myOwnerName]);
+  }, [isRunning, isPaused, position.lat, position.lng, myOwnerName]);
 
-  // Live 1-second running stopwatch
+  // 1-second stopwatch (respects pause)
   useEffect(() => {
-    if (!isRunning) return;
+    if (!isRunning || isPaused) return;
     const timer = setInterval(() => {
       setRunElapsedSec((s) => s + 1);
     }, 1000);
     return () => clearInterval(timer);
-  }, [isRunning]);
+  }, [isRunning, isPaused]);
 
   const maybeUpdatePlaceName = async (lat, lng, force = false) => {
     const d = haversineMeters(lastGeoRef.current.lat, lastGeoRef.current.lng, lat, lng);
@@ -199,8 +224,8 @@ export default function App() {
     if (name) setPlaceName(name);
   };
 
-  // Core running step handler with strict running-only speed check + Hex + Loop Bonus!
   const processRunStep = (lat, lng, forcedSpeedKmh = null) => {
+    if (pausedRef.current) return;
     const now = Date.now();
     const prev = lastFixRef.current;
     const distM = prev ? haversineMeters(prev.lat, prev.lng, lat, lng) : 0;
@@ -213,8 +238,6 @@ export default function App() {
     maybeUpdatePlaceName(lat, lng, false);
 
     const guard = classifyRunSpeed(speedKmh);
-
-    // Block cars / bicycles / e-scooters strictly!
     if (!guard.allowed) {
       if (guard.status === 'OVERSPEED') {
         showToast(`🚫 ${Math.round(speedKmh)}km/h 속도 초과 · 차/자전거 점령 차단!`);
@@ -222,9 +245,22 @@ export default function App() {
       return;
     }
 
-    // Valid running step -> record path & capture hexes!
     const validDist = distM < 250 ? distM : 0;
-    setRunDistanceM((d) => d + validDist);
+    setRunDistanceM((prevD) => {
+      const nextD = prevD + validDist;
+      const completedKm = Math.floor(nextD / 1000);
+      if (completedKm > lastKmAnnouncedRef.current) {
+        lastKmAnnouncedRef.current = completedKm;
+        fogSound.chest();
+        showToast(`🔥 ${completedKm}km 돌파! (${formatPace(speedKmh)}/km)`);
+      }
+      if (!goalReachedRef.current && nextD >= goalKm * 1000) {
+        goalReachedRef.current = true;
+        fogSound.chest();
+        showToast(`🎯 오늘 목표 ${goalKm}km 달성!`);
+      }
+      return nextD;
+    });
 
     const nextPath = [...runPathRef.current, { lat, lng }];
     runPathRef.current = nextPath;
@@ -235,13 +271,10 @@ export default function App() {
         ? hexesAlongSegment(prev.lat, prev.lng, lat, lng)
         : [latLngToHex(lat, lng)];
 
-    // Check Paper.io Closed Loop Bonus!
     let loopHexes = [];
     if (!loopTriggeredRef.current) {
       loopHexes = findLoopBonusHexes(nextPath);
-      if (loopHexes.length > 0) {
-        loopTriggeredRef.current = true;
-      }
+      if (loopHexes.length > 0) loopTriggeredRef.current = true;
     }
 
     const allCaptured = [...touchedHexes, ...loopHexes];
@@ -285,18 +318,19 @@ export default function App() {
         fogSound.reveal();
       }
 
-      // Sync captured hexes to Supabase multiplayer DB if logged in
       if (user) {
         upsertHexTerritories(newlyClaimedIds, myOwnerId, myOwnerName);
       }
     }
   };
 
-  // Start a Running Session
   const startRun = () => {
     fogSound.ensure();
     fogSound.chest();
+    setSelectedHex(null);
     setIsRunning(true);
+    setIsPaused(false);
+    setConfirmStop(false);
     setRunElapsedSec(0);
     setRunDistanceM(0);
     setLiveSpeedKmh(0);
@@ -305,13 +339,15 @@ export default function App() {
     setSessionLoopBonus(0);
     setRunSummary(null);
     loopTriggeredRef.current = false;
+    lastKmAnnouncedRef.current = 0;
+    goalReachedRef.current = false;
     runPathRef.current = [{ lat: position.lat, lng: position.lng }];
     setRunPath([{ lat: position.lat, lng: position.lng }]);
     lastFixRef.current = { lat: position.lat, lng: position.lng, t: Date.now() };
     setFollowUser(true);
 
     if (simMode) {
-      showToast('🧪 테스트 조깅 시작! 지도를 탭해서 뛰어보세요 (한 바퀴 돌면 루프 보너스!)');
+      showToast('🧪 테스트 조깅 시작! 지도를 탭해서 뛰어보세요');
       return;
     }
 
@@ -320,7 +356,7 @@ export default function App() {
       return;
     }
 
-    showToast('🏃 GPS 러닝 시작! 시속 6~19km로 뛰면 육각형 땅이 점령됩니다');
+    showToast('🏃 러닝 시작! 시속 5.5~19.5km로 뛰면 영토가 점령됩니다');
 
     let firstFix = true;
     const onPos = (pos) => {
@@ -353,7 +389,7 @@ export default function App() {
         onPos,
         (err) => {
           if (err.code === 1) {
-            showToast('위치 권한을 허용해 주세요 (주소창 왼쪽 아이콘)');
+            showToast('위치 권한을 허용해 주세요 (주소창 왼쪽 자물쇠)');
           } else if (highAccuracy) {
             startWatch(false);
           }
@@ -369,7 +405,6 @@ export default function App() {
     startWatch(true);
   };
 
-  // Stop Running & Show Clean Summary
   const stopRun = () => {
     if (watchIdRef.current !== null) {
       navigator.geolocation.clearWatch(watchIdRef.current);
@@ -380,6 +415,8 @@ export default function App() {
       simAnimRef.current = null;
     }
     setIsRunning(false);
+    setIsPaused(false);
+    setConfirmStop(false);
     setLiveSpeedKmh(0);
 
     const avgSpeedKmh = runElapsedSec > 0 ? (runDistanceM / 1000) / (runElapsedSec / 3600) : 0;
@@ -389,6 +426,7 @@ export default function App() {
       placeName,
       distanceKm: runDistanceM / 1000,
       elapsedSec: runElapsedSec,
+      kcal: Math.round((runDistanceM / 1000) * 65),
       avgPace: formatPace(avgSpeedKmh),
       captured: sessionCaptured,
       stolen: sessionStolen,
@@ -407,9 +445,8 @@ export default function App() {
     }
   };
 
-  // Indoor Simulation Tap-to-Jog handler
   const handleMapTapSim = (targetLat, targetLng) => {
-    if (!isRunning || !simMode) return;
+    if (!isRunning || !simMode || isPaused) return;
     if (simAnimRef.current) clearInterval(simAnimRef.current);
 
     const start = lastFixRef.current;
@@ -442,7 +479,6 @@ export default function App() {
         const { latitude, longitude } = pos.coords;
         setPosition({ lat: latitude, lng: longitude });
         lastFixRef.current = { lat: latitude, lng: longitude, t: Date.now() };
-        // Seed nearby rival hexes + claim user's home spot hex so hexagons are immediately visible!
         setTerritories((cur) => {
           const withRivals = seedSampleRivals(latitude, longitude, cur);
           const homeHex = latLngToHex(latitude, longitude);
@@ -473,7 +509,6 @@ export default function App() {
     );
   };
 
-  // Automatically locate user on first open (no more stuck in Seongsu-dong!)
   useEffect(() => {
     findMyLocationOnce(true);
   }, []);
@@ -496,6 +531,11 @@ export default function App() {
     [territories, myOwnerId]
   );
 
+  const totalRunKm = useMemo(
+    () => runHistory.reduce((acc, r) => acc + (r.distanceKm || 0), 0),
+    [runHistory]
+  );
+
   const leaderboard = useMemo(() => {
     const counts = new Map();
     Object.values(territories).forEach((t) => {
@@ -508,11 +548,14 @@ export default function App() {
       .slice(0, 10);
   }, [territories]);
 
+  const myRank = leaderboard.findIndex((r) => r.id === myOwnerId) + 1;
   const speedGuard = classifyRunSpeed(liveSpeedKmh);
+  const goalPct = Math.min(100, (runDistanceM / (goalKm * 1000)) * 100);
+  const liveKcal = Math.round((runDistanceM / 1000) * 65);
 
   return (
     <div className="relative h-[100dvh] w-full bg-[#070b14] overflow-hidden">
-      {/* FULL-SCREEN 60FPS 3D VECTOR HEX TURF MAP */}
+      {/* FULL-SCREEN WEBGL HEX TURF MAP */}
       <HexRunMap
         position={position}
         territories={territories}
@@ -520,22 +563,33 @@ export default function App() {
         liveRunners={liveRunners}
         runPath={runPath}
         isRunning={isRunning}
+        darkMap={darkMap}
         simMode={simMode}
         followUser={followUser}
         onMapTapSim={handleMapTapSim}
+        onHexClick={(hexInfo) => setSelectedHex(hexInfo)}
         mapRefOut={mapRef}
       />
 
-      {/* CLEAN TOP BAR */}
-      <header className="fixed top-4 left-4 right-4 max-w-[460px] mx-auto flex items-center justify-between z-[500] pointer-events-none">
+      {/* TOP FLOATING BAR */}
+      <header className="fixed top-4 left-4 right-4 max-w-[460px] mx-auto flex items-center justify-between gap-2 z-[500] pointer-events-none">
         <button
           onClick={() => setShowRank(true)}
-          className="pointer-events-auto flex items-center gap-2 px-4 py-2 rounded-full bg-slate-950/80 backdrop-blur-xl border border-white/15 shadow-lg active:scale-95 transition"
+          className="pointer-events-auto flex items-center gap-2 px-3.5 py-2 rounded-full bg-slate-950/85 backdrop-blur-xl border border-white/15 shadow-xl active:scale-95 transition min-w-0"
         >
-          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
-          <span className="text-xs font-extrabold text-white whitespace-nowrap">내 영토 {myHexCount}칸</span>
+          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399] shrink-0" />
+          <span className="text-xs font-extrabold text-white whitespace-nowrap">
+            영토 {myHexCount}칸
+          </span>
+          {myRank > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full bg-amber-400/20 text-amber-300 text-[10px] font-black">
+              #{myRank}
+            </span>
+          )}
           <span className="text-white/25">·</span>
-          <span className="text-xs font-semibold text-slate-300 truncate max-w-[110px]">{placeName}</span>
+          <span className="text-xs font-semibold text-slate-300 truncate max-w-[95px]">
+            {placeName}
+          </span>
           {liveRunners.length > 0 && (
             <span className="px-1.5 py-0.5 rounded-full bg-rose-500/25 text-rose-300 text-[10px] font-black">
               LIVE {liveRunners.length}
@@ -543,61 +597,135 @@ export default function App() {
           )}
         </button>
 
-        <button
-          onClick={() => setShowSettings(true)}
-          className="pointer-events-auto w-10 h-10 rounded-full bg-slate-950/80 backdrop-blur-xl border border-white/15 text-white flex items-center justify-center shadow-lg active:scale-90"
-          title="설정 · 로그인 · 실내 테스트"
-        >
-          <Settings className="w-4 h-4" />
-        </button>
+        <div className="pointer-events-auto flex items-center gap-1.5">
+          <button
+            onClick={() => setDarkMap((v) => !v)}
+            className="w-10 h-10 rounded-full bg-slate-950/85 backdrop-blur-xl border border-white/15 text-slate-200 flex items-center justify-center shadow-xl active:scale-90"
+            title="다크/라이트 지도 전환"
+          >
+            {darkMap ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4" />}
+          </button>
+          <button
+            onClick={() => setShowSettings(true)}
+            className="w-10 h-10 rounded-full bg-slate-950/85 backdrop-blur-xl border border-white/15 text-white flex items-center justify-center shadow-xl active:scale-90"
+            title="설정 · 로그인 · 테스트"
+          >
+            <Settings className="w-4 h-4" />
+          </button>
+        </div>
       </header>
 
       {/* TOAST */}
       {toast && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full bg-slate-950/92 backdrop-blur-md border border-white/15 text-white text-xs font-bold shadow-2xl z-[650] whitespace-nowrap">
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full bg-slate-950/95 backdrop-blur-md border border-white/15 text-white text-xs font-bold shadow-2xl z-[650] whitespace-nowrap">
           {toast}
         </div>
       )}
 
-      {/* SINGLE RIGHT RECENTER BUTTON */}
+      {/* HEXAGON OWNER POPUP (when tapping any hex on map) */}
+      {selectedHex && !isRunning && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 w-[calc(100%-32px)] max-w-[340px] rounded-2xl bg-slate-950/92 backdrop-blur-xl border border-white/15 px-4 py-3 shadow-2xl z-[550] flex items-center justify-between">
+          <div>
+            <div className="flex items-center gap-2">
+              <span
+                className={`w-2.5 h-2.5 rounded-full ${
+                  selectedHex.ownerId === myOwnerId ? 'bg-emerald-400' : 'bg-rose-400'
+                }`}
+              />
+              <span className="text-xs font-extrabold text-white">
+                {selectedHex.ownerId === myOwnerId ? '내 영토' : `${selectedHex.ownerName}의 영토`}
+              </span>
+              <span className="text-[10px] text-slate-400">{timeAgoLabel(selectedHex.updatedAt)}</span>
+            </div>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              {selectedHex.ownerId === myOwnerId
+                ? '안전하게 점령 중인 구역입니다'
+                : '러닝 속도로 지나가면 내 영토로 빼앗을 수 있어요!'}
+            </p>
+          </div>
+          <button onClick={() => setSelectedHex(null)} className="text-slate-400 p-1">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* RIGHT RECENTER BUTTON */}
       <button
         onClick={() => findMyLocationOnce(false)}
-        className="fixed right-4 bottom-32 w-11 h-11 rounded-full bg-slate-950/85 backdrop-blur-xl border border-white/15 text-white flex items-center justify-center shadow-lg active:scale-90 z-[500]"
+        className="fixed right-4 bottom-40 w-11 h-11 rounded-full bg-slate-950/85 backdrop-blur-xl border border-white/15 text-white flex items-center justify-center shadow-xl active:scale-90 z-[500]"
         title="내 위치로"
       >
         <LocateFixed className="w-5 h-5" />
       </button>
 
-      {/* BOTTOM RUNNING CONSOLE */}
+      {/* BOTTOM RUNNING CONSOLE (Nike Run Club / INTVL Style) */}
       <footer className="fixed bottom-5 left-4 right-4 max-w-[440px] mx-auto z-[500]">
         {!isRunning ? (
-          <div className="space-y-2">
-            {simMode && (
-              <div className="text-center">
-                <span className="inline-block px-3 py-1 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[11px] font-bold">
-                  🧪 실내 테스트 모드 ON ({simSpeedKmh}km/h)
-                </span>
+          <div className="space-y-2.5">
+            {/* Goal Picker Pill */}
+            <div className="flex items-center justify-center gap-1.5">
+              <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-950/80 backdrop-blur-xl border border-white/12 shadow-lg">
+                <Target className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="text-[11px] font-bold text-slate-300 mr-1">목표</span>
+                {[3, 5, 10].map((km) => (
+                  <button
+                    key={km}
+                    onClick={() => setGoalKm(km)}
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-black transition ${
+                      goalKm === km ? 'bg-emerald-400 text-slate-950' : 'text-slate-400'
+                    }`}
+                  >
+                    {km}km
+                  </button>
+                ))}
               </div>
-            )}
-            <button
-              onClick={startRun}
-              className="w-full py-4 rounded-full bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-black text-base tracking-wide shadow-[0_10px_30px_rgba(16,185,129,0.45)] active:scale-97 transition flex items-center justify-center gap-2"
-            >
-              <Play className="w-5 h-5 fill-slate-950" />
-              러닝 시작 · 땅 점령하기
-            </button>
+              {simMode && (
+                <span className="px-2.5 py-1 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold">
+                  🧪 {simSpeedKmh}km/h
+                </span>
+              )}
+            </div>
+
+            {/* Golden 3-Button Action Bar */}
+            <div className="flex items-center justify-between gap-2.5 p-2 rounded-full bg-slate-950/88 backdrop-blur-xl border border-white/15 shadow-2xl">
+              <button
+                onClick={() => setShowRank(true)}
+                className="w-14 h-14 rounded-full bg-white/8 text-amber-300 flex flex-col items-center justify-center active:scale-90 transition shrink-0"
+              >
+                <Trophy className="w-4 h-4" />
+                <span className="text-[10px] font-bold mt-0.5 text-slate-200">랭킹</span>
+              </button>
+
+              <button
+                onClick={startRun}
+                className="flex-1 h-14 rounded-full bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-black text-base tracking-wide shadow-[0_8px_28px_rgba(16,185,129,0.45)] active:scale-97 transition flex items-center justify-center gap-2"
+              >
+                <Play className="w-5 h-5 fill-slate-950" />
+                러닝 시작
+              </button>
+
+              <button
+                onClick={() => setShowHistory(true)}
+                className="w-14 h-14 rounded-full bg-white/8 text-cyan-300 flex flex-col items-center justify-center active:scale-90 transition shrink-0"
+              >
+                <History className="w-4 h-4" />
+                <span className="text-[10px] font-bold mt-0.5 text-slate-200">기록</span>
+              </button>
+            </div>
           </div>
         ) : (
           <div className="space-y-2">
-            {/* Strict Running Speed Guard Pill */}
+            {/* Speed Guard Banner */}
             <div className="flex justify-center">
               <div
                 className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold flex items-center gap-1.5 shadow-lg backdrop-blur-md border ${
-                  speedGuard.status === 'RUNNING'
-                    ? 'bg-emerald-500/90 text-slate-950 border-emerald-300'
+                  isPaused
+                    ? 'bg-slate-900/95 text-slate-300 border-white/20'
+                    : speedGuard.status === 'RUNNING'
+                    ? 'bg-emerald-400 text-slate-950 border-emerald-200'
                     : speedGuard.status === 'OVERSPEED'
-                    ? 'bg-rose-600/95 text-white border-rose-300 animate-pulse'
-                    : 'bg-slate-950/85 text-amber-300 border-amber-400/40'
+                    ? 'bg-rose-600 text-white border-rose-300 animate-pulse'
+                    : 'bg-slate-950/90 text-amber-300 border-amber-400/40'
                 }`}
               >
                 {speedGuard.status === 'OVERSPEED' ? (
@@ -606,56 +734,205 @@ export default function App() {
                   <Gauge className="w-3.5 h-3.5" />
                 )}
                 <span>
-                  {speedGuard.label} ({liveSpeedKmh.toFixed(1)} km/h)
+                  {isPaused
+                    ? '일시정지됨'
+                    : `${speedGuard.label} · ${liveSpeedKmh.toFixed(1)} km/h`}
                 </span>
               </div>
             </div>
 
-            {/* Clean Telemetry Card */}
-            <div className="rounded-3xl bg-slate-950/88 backdrop-blur-xl border border-white/15 p-3.5 shadow-2xl">
-              <div className="grid grid-cols-4 gap-1 text-center mb-3">
+            {/* Oversized Pro Running Telemetry Card */}
+            <div className="rounded-3xl bg-slate-950/92 backdrop-blur-xl border border-white/15 p-4 shadow-2xl">
+              {/* Goal Progress Bar */}
+              <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 mb-1">
+                <span>목표 {goalKm}km</span>
+                <span className="text-emerald-400">{Math.round(goalPct)}%</span>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden mb-3">
+                <div
+                  className="h-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-300"
+                  style={{ width: `${goalPct}%` }}
+                />
+              </div>
+
+              {/* Big Hero Numbers */}
+              <div className="grid grid-cols-3 gap-2 text-center mb-3.5">
                 <div>
-                  <div className="text-[10px] text-slate-400 font-semibold">시간</div>
-                  <div className="text-sm font-black text-white tabular-nums mt-0.5">
-                    {formatDuration(runElapsedSec)}
+                  <div className="text-2xl font-black text-white tabular-nums leading-none">
+                    {(runDistanceM / 1000).toFixed(2)}
                   </div>
+                  <div className="text-[10px] font-bold text-slate-400 mt-1">거리 (km)</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-slate-400 font-semibold">거리</div>
-                  <div className="text-sm font-black text-cyan-300 tabular-nums mt-0.5">
-                    {(runDistanceM / 1000).toFixed(2)}km
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-slate-400 font-semibold">페이스</div>
-                  <div className="text-sm font-black text-white tabular-nums mt-0.5">
+                  <div className="text-2xl font-black text-cyan-300 tabular-nums leading-none">
                     {formatPace(liveSpeedKmh)}
                   </div>
+                  <div className="text-[10px] font-bold text-slate-400 mt-1">페이스 (/km)</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-slate-400 font-semibold">점령</div>
-                  <div className="text-sm font-black text-emerald-400 tabular-nums mt-0.5">
-                    +{sessionCaptured}칸
+                  <div className="text-2xl font-black text-emerald-400 tabular-nums leading-none">
+                    +{sessionCaptured}
                   </div>
+                  <div className="text-[10px] font-bold text-slate-400 mt-1">점령 영토</div>
                 </div>
               </div>
 
-              <button
-                onClick={stopRun}
-                className="w-full py-3 rounded-2xl bg-rose-500 text-white font-black text-sm flex items-center justify-center gap-1.5 active:scale-97 transition"
-              >
-                <Square className="w-4 h-4 fill-white" />
-                러닝 종료
-              </button>
+              {/* Secondary mini stats */}
+              <div className="flex items-center justify-around text-[11px] font-bold text-slate-300 py-2 mb-3 rounded-xl bg-white/[0.04]">
+                <span className="tabular-nums">⏱ {formatDuration(runElapsedSec)}</span>
+                <span className="flex items-center gap-1 tabular-nums">
+                  <Flame className="w-3.5 h-3.5 text-orange-400" /> {liveKcal} kcal
+                </span>
+                <span>⚔️ 뺏음 {sessionStolen}</span>
+              </div>
+
+              {/* Pause + Safe 2-Tap Stop */}
+              {confirmStop ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    onClick={() => setConfirmStop(false)}
+                    className="py-3 rounded-2xl bg-white/10 text-white font-bold text-sm"
+                  >
+                    계속 뛰기
+                  </button>
+                  <button
+                    onClick={stopRun}
+                    className="py-3 rounded-2xl bg-rose-500 text-white font-black text-sm"
+                  >
+                    정말 종료하기
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    onClick={() => setIsPaused((p) => !p)}
+                    className="py-3 rounded-2xl bg-white/10 text-white font-extrabold text-sm flex items-center justify-center gap-1.5 active:scale-97"
+                  >
+                    {isPaused ? <Play className="w-4 h-4 fill-white" /> : <Pause className="w-4 h-4 fill-white" />}
+                    {isPaused ? '재개' : '일시정지'}
+                  </button>
+                  <button
+                    onClick={() => setConfirmStop(true)}
+                    className="py-3 rounded-2xl bg-rose-500/90 text-white font-black text-sm flex items-center justify-center gap-1.5 active:scale-97"
+                  >
+                    <Square className="w-4 h-4 fill-white" />
+                    종료
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}
       </footer>
 
+      {/* LEADERBOARD MODAL */}
+      {showRank && (
+        <div
+          className="fixed inset-0 z-[700] bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setShowRank(false)}
+        >
+          <div
+            className="w-full max-w-[400px] rounded-t-3xl sm:rounded-3xl bg-[#0e1424] border-t sm:border border-white/12 p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-base font-extrabold text-white flex items-center gap-1.5">
+                <Trophy className="w-4 h-4 text-amber-400" /> 영토 점령 랭킹 TOP 10
+              </h2>
+              <button onClick={() => setShowRank(false)} className="text-slate-400">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="space-y-2 max-h-[55dvh] overflow-y-auto">
+              {leaderboard.map((row, idx) => {
+                const isMe = row.id === myOwnerId;
+                return (
+                  <div
+                    key={row.id}
+                    className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl border ${
+                      isMe ? 'bg-emerald-500/15 border-emerald-400/45' : 'bg-white/[0.03] border-white/8'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-6 text-center text-xs font-black text-amber-300">{idx + 1}</span>
+                      <span className="text-xs font-bold text-white">
+                        {row.name} {isMe ? '(나)' : ''}
+                      </span>
+                    </div>
+                    <span className="text-xs font-black text-emerald-300">{row.count}칸</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* RUN HISTORY MODAL */}
+      {showHistory && (
+        <div
+          className="fixed inset-0 z-[700] bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setShowHistory(false)}
+        >
+          <div
+            className="w-full max-w-[420px] max-h-[80dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[#0e1424] border-t sm:border border-white/12 p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <h2 className="text-base font-extrabold text-white">내 러닝 기록</h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  누적 {totalRunKm.toFixed(2)}km · 보유 영토 {myHexCount}칸
+                </p>
+              </div>
+              <button onClick={() => setShowHistory(false)} className="text-slate-400">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {runHistory.length === 0 ? (
+              <div className="py-10 text-center text-xs text-slate-400">
+                아직 완료한 러닝 기록이 없습니다. 첫 러닝을 시작해 보세요!
+              </div>
+            ) : (
+              <div className="space-y-2 overflow-y-auto flex-1">
+                {runHistory.map((r) => (
+                  <div
+                    key={r.id}
+                    className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-between"
+                  >
+                    <div>
+                      <div className="text-xs font-extrabold text-white">
+                        {r.distanceKm.toFixed(2)}km · {r.avgPace}/km
+                      </div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">
+                        {r.date} · {r.placeName} · {formatDuration(r.elapsedSec || 0)}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 text-xs font-black">
+                        +{r.captured}칸
+                      </span>
+                      <button
+                        onClick={() => downloadRunShareCard(r, myHexCount)}
+                        className="p-2 rounded-lg bg-white/8 text-slate-200 active:scale-90"
+                        title="인증 카드 저장"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* SETTINGS / LOGIN / INDOOR TEST SHEET */}
       {showSettings && (
         <div
-          className="fixed inset-0 z-[700] bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-[700] bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setShowSettings(false)}
         >
           <div
@@ -669,7 +946,6 @@ export default function App() {
               </button>
             </div>
 
-            {/* Rules Summary */}
             <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 mb-3 text-xs text-slate-300 space-y-1">
               <div className="font-extrabold text-emerald-300 mb-1">🏃 러닝 땅따먹기 규칙</div>
               <div>• 시속 <strong>5.5 ~ 19.5 km/h 러닝</strong>일 때만 150m 육각형 영토 점령</div>
@@ -677,7 +953,6 @@ export default function App() {
               <div>• <strong>한 바퀴(루프)</strong> 돌아 출발지로 오면 안쪽 영토 일괄 점령!</div>
             </div>
 
-            {/* Indoor Simulator (for testing at desk or indoors!) */}
             <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 mb-3">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-bold text-white flex items-center gap-1.5">
@@ -720,7 +995,6 @@ export default function App() {
               )}
             </div>
 
-            {/* Kakao / Google Login */}
             <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 mb-3">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
@@ -764,24 +1038,6 @@ export default function App() {
               )}
             </div>
 
-            {/* Recent Run History */}
-            {runHistory.length > 0 && (
-              <div className="mb-3">
-                <div className="text-xs font-bold text-slate-300 mb-1.5">최근 러닝 기록</div>
-                <div className="space-y-1.5 max-h-32 overflow-y-auto">
-                  {runHistory.slice(0, 5).map((r) => (
-                    <div
-                      key={r.id}
-                      className="flex items-center justify-between px-3 py-2 rounded-xl bg-white/[0.03] border border-white/8 text-xs"
-                    >
-                      <span className="text-slate-300">{r.date} · {r.distanceKm.toFixed(2)}km</span>
-                      <span className="font-bold text-emerald-300">+{r.captured}칸</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
             <button
               onClick={resetAll}
               className="w-full py-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-bold flex items-center justify-center gap-1"
@@ -792,50 +1048,7 @@ export default function App() {
         </div>
       )}
 
-      {/* LEADERBOARD MODAL */}
-      {showRank && (
-        <div
-          className="fixed inset-0 z-[700] bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
-          onClick={() => setShowRank(false)}
-        >
-          <div
-            className="w-full max-w-[400px] rounded-t-3xl sm:rounded-3xl bg-[#0e1424] border-t sm:border border-white/12 p-5 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-base font-extrabold text-white flex items-center gap-1.5">
-                <Trophy className="w-4 h-4 text-amber-400" /> 영토 점령 랭킹 TOP 10
-              </h2>
-              <button onClick={() => setShowRank(false)} className="text-slate-400">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="space-y-2 max-h-[55dvh] overflow-y-auto">
-              {leaderboard.map((row, idx) => {
-                const isMe = row.id === myOwnerId;
-                return (
-                  <div
-                    key={row.id}
-                    className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl border ${
-                      isMe ? 'bg-emerald-500/15 border-emerald-400/45' : 'bg-white/[0.03] border-white/8'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="w-6 text-center text-xs font-black text-amber-300">{idx + 1}</span>
-                      <span className="text-xs font-bold text-white">
-                        {row.name} {isMe ? '(나)' : ''}
-                      </span>
-                    </div>
-                    <span className="text-xs font-black text-emerald-300">{row.count}칸</span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* POST-RUN SUMMARY MODAL */}
+      {/* POST-RUN SUMMARY + SHAREABLE CARD DOWNLOAD */}
       {runSummary && (
         <div
           className="fixed inset-0 z-[750] bg-black/75 backdrop-blur-xs flex items-center justify-center p-5"
@@ -849,7 +1062,9 @@ export default function App() {
               <Trophy className="w-6 h-6" />
             </div>
             <h2 className="text-xl font-black text-white">러닝 점령 완료!</h2>
-            <p className="text-xs text-slate-400 mt-0.5">{runSummary.placeName} · {runSummary.date}</p>
+            <p className="text-xs text-slate-400 mt-0.5">
+              {runSummary.placeName} · {runSummary.date}
+            </p>
 
             <div className="grid grid-cols-2 gap-2.5 my-5">
               <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3">
@@ -872,12 +1087,24 @@ export default function App() {
               </div>
             </div>
 
-            <button
-              onClick={() => setRunSummary(null)}
-              className="w-full py-3.5 rounded-2xl bg-white text-slate-950 font-black text-sm active:scale-95"
-            >
-              지도에서 내 영토 보기
-            </button>
+            <div className="space-y-2">
+              <button
+                onClick={() => {
+                  downloadRunShareCard(runSummary, myHexCount);
+                  showToast('📸 러닝 인증 카드가 저장되었습니다!');
+                }}
+                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-black text-sm flex items-center justify-center gap-1.5 active:scale-95"
+              >
+                <Download className="w-4 h-4" />
+                러닝 인증 카드 저장 (인스타·카톡)
+              </button>
+              <button
+                onClick={() => setRunSummary(null)}
+                className="w-full py-3 rounded-2xl bg-white/10 text-white font-bold text-sm active:scale-95"
+              >
+                지도로 돌아가기
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -2,6 +2,16 @@
 
 MISTMAP(미스트맵)의 버전별 주요 업데이트 및 트러블슈팅 이력입니다.
 
+## [v1.0] - 2026-12-16
+### Added & Polished (Commercial Running Turf War UI/UX)
+- **다크/라이트 지도 전환 (INTVL/Strava 감성)**: MapLibre 래스터 페인트 필터로 야간 러닝에 최적화된 다크 네온 지도 기본 적용 및 원탭 라이트 전환
+- **육각형 영토 탭 상세 팝업**: 지도 위 아무 육각형을 클릭하면 점령자·점령 시각·뺏기 안내 카드 표시
+- **Nike Run Club급 러닝 콘솔 UX**:
+  - 대기 화면: 오늘의 목표 거리(`3km / 5km / 10km`) 선택 + `랭킹 · 러닝 시작 · 기록` 황금 3버튼 바
+  - 러닝 중: 대형 거리·페이스·점령 영토 타이포그래피, 목표 달성률 프로그레스 바, 칼로리(`kcal`), **1km 랩 돌파 알림**, **일시정지/재개**, **오조작 방지 2단계 종료**
+- **인스타·카톡 공유용 러닝 인증 카드 PNG 생성 (`src/geo/shareCard.js`)**: 러닝 종료 및 기록 목록에서 720×900 다크 네온 요약 카드 원클릭 저장
+- **GitHub Actions 안드로이드 `.apk` 자동 빌드 (`.github/workflows/build-android.yml`)**: 푸시 시 Android Studio 없이도 설치용 `mistmap-debug.apk` 자동 빌드
+
 ## [v0.9] - 2026-12-16
 ### Added
 - **실시간 멀티플레이어 러너 & 영토 뺏김 알림 (Supabase Realtime)**:
