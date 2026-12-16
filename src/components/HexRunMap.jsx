@@ -39,22 +39,23 @@ export default function HexRunMap({
   const userMarkerRef = useRef(null);
   const startMarkerRef = useRef(null);
   const loadedRef = useRef(false);
-  const propsRef = useRef({ simMode, isRunning, onMapTapSim });
+  const propsRef = useRef({ simMode, isRunning, onMapTapSim, territories, myOwnerId, runPath });
 
-  propsRef.current = { simMode, isRunning, onMapTapSim };
+  propsRef.current = { simMode, isRunning, onMapTapSim, territories, myOwnerId, runPath };
 
   const syncGeoJson = () => {
     const map = mapRef.current;
     if (!map || !loadedRef.current) return;
+    const { territories: curTerr, myOwnerId: curOwner, runPath: curPath } = propsRef.current;
 
     const hexSrc = map.getSource('hex-territories');
     if (hexSrc) {
-      hexSrc.setData(territoriesToGeoJson(territories, myOwnerId));
+      hexSrc.setData(territoriesToGeoJson(curTerr, curOwner));
     }
 
     const trailSrc = map.getSource('run-trail');
     if (trailSrc) {
-      const coords = (runPath || []).map((p) => [p.lng, p.lat]);
+      const coords = (curPath || []).map((p) => [p.lng, p.lat]);
       trailSrc.setData({
         type: 'Feature',
         geometry: {
@@ -85,7 +86,7 @@ export default function HexRunMap({
 
       map.addSource('hex-territories', {
         type: 'geojson',
-        data: territoriesToGeoJson(territories, myOwnerId),
+        data: territoriesToGeoJson(propsRef.current.territories, propsRef.current.myOwnerId),
       });
 
       map.addLayer({

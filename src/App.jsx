@@ -395,7 +395,19 @@ export default function App() {
         const { latitude, longitude } = pos.coords;
         setPosition({ lat: latitude, lng: longitude });
         lastFixRef.current = { lat: latitude, lng: longitude, t: Date.now() };
-        setTerritories((cur) => seedSampleRivals(latitude, longitude, cur));
+        // Seed nearby rival hexes + claim user's home spot hex so hexagons are immediately visible!
+        setTerritories((cur) => {
+          const withRivals = seedSampleRivals(latitude, longitude, cur);
+          const homeHex = latLngToHex(latitude, longitude);
+          if (!withRivals[homeHex.id]) {
+            withRivals[homeHex.id] = {
+              ownerId: myOwnerId,
+              ownerName: myOwnerName,
+              updatedAt: Date.now(),
+            };
+          }
+          return withRivals;
+        });
         maybeUpdatePlaceName(latitude, longitude, true);
         mapRef.current?.jumpTo({ center: [longitude, latitude], zoom: 15.2 });
         if (!silent) showToast('내 위치로 이동했습니다');

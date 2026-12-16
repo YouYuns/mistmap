@@ -2,6 +2,10 @@
 
 MISTMAP(미스트맵)의 버전별 주요 업데이트 및 트러블슈팅 이력입니다.
 
+## [v0.8.2] - 2026-12-16
+### Fixed
+- **육각형 영토 미표시(Stale Closure) 버그 수정**: `HexRunMap`의 `map.on('load')` 시점에 최신 `territories` 상태를 `propsRef`로 동기화하도록 수정해 본인 실제 위치 이동 즉시 육각형 영토가 정상 표시됨
+
 ## [v0.8.1] - 2026-12-16
 ### Fixed
 - **모바일 지도 미표시 문제 해결**: OpenFreeMap 벡터 스타일 대신 MapLibre GL 내부에 100% 안정적인 OpenStreetMap 타일 소스 적용
