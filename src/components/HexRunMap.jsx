@@ -2,13 +2,33 @@ import React, { useEffect, useRef } from 'react';
 import { Map as MapLibreMap, Marker } from 'maplibre-gl';
 import { territoriesToGeoJson } from '../geo/hexGrid';
 
+// 100% reliable, zero-API-key OpenStreetMap raster style inside MapLibre GL (60fps WebGL hexes + guaranteed Korean map tiles!)
+const RELIABLE_OSM_STYLE = {
+  version: 8,
+  sources: {
+    osm: {
+      type: 'raster',
+      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+      tileSize: 256,
+    },
+  },
+  layers: [
+    {
+      id: 'osm-tiles',
+      type: 'raster',
+      source: 'osm',
+      minzoom: 0,
+      maxzoom: 19,
+    },
+  ],
+};
+
 export default function HexRunMap({
   position,
   territories,
   myOwnerId,
   runPath,
   isRunning,
-  is3D,
   simMode,
   followUser,
   onMapTapSim,
@@ -50,10 +70,10 @@ export default function HexRunMap({
 
     const map = new MapLibreMap({
       container: containerRef.current,
-      style: 'https://tiles.openfreemap.org/styles/liberty',
+      style: RELIABLE_OSM_STYLE,
       center: [position.lng, position.lat],
-      zoom: 15.2,
-      pitch: is3D ? 42 : 0,
+      zoom: 15,
+      pitch: 0,
       bearing: 0,
       minZoom: 10,
       maxZoom: 18.5,
@@ -68,7 +88,6 @@ export default function HexRunMap({
         data: territoriesToGeoJson(territories, myOwnerId),
       });
 
-      // Translucent neon hex territory fill (Emerald = Mine, Coral-Rose = Rival)
       map.addLayer({
         id: 'hex-territories-fill',
         type: 'fill',
@@ -83,13 +102,12 @@ export default function HexRunMap({
           'fill-opacity': [
             'case',
             ['==', ['get', 'isMine'], 1],
-            0.38,
-            0.3,
+            0.4,
+            0.32,
           ],
         },
       });
 
-      // Crisp glowing hex outline
       map.addLayer({
         id: 'hex-territories-outline',
         type: 'line',
@@ -98,15 +116,14 @@ export default function HexRunMap({
           'line-color': [
             'case',
             ['==', ['get', 'isMine'], 1],
-            '#34d399',
-            '#fb7185',
+            '#059669',
+            '#e11d48',
           ],
           'line-width': 2.2,
-          'line-opacity': 0.9,
+          'line-opacity': 0.92,
         },
       });
 
-      // Live running trail
       map.addSource('run-trail', {
         type: 'geojson',
         data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } },
@@ -118,9 +135,9 @@ export default function HexRunMap({
         source: 'run-trail',
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': '#22d3ee',
-          'line-width': 10,
-          'line-opacity': 0.28,
+          'line-color': '#0ea5e9',
+          'line-width': 9,
+          'line-opacity': 0.35,
         },
       });
 
@@ -130,7 +147,7 @@ export default function HexRunMap({
         source: 'run-trail',
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': '#ffffff',
+          'line-color': '#0284c7',
           'line-width': 4,
           'line-opacity': 0.95,
         },
@@ -146,12 +163,11 @@ export default function HexRunMap({
       }
     });
 
-    // Live Runner Beacon Marker
     const runnerEl = document.createElement('div');
     runnerEl.innerHTML = `
       <div style="position:relative;width:28px;height:28px;display:flex;align-items:center;justify-content:center;">
         <div style="position:absolute;inset:0;border-radius:9999px;background:rgba(16,185,129,0.28);animation:ping 1.6s cubic-bezier(0,0,0.2,1) infinite;"></div>
-        <div style="width:16px;height:16px;border-radius:9999px;background:#10b981;border:3px solid #ffffff;box-shadow:0 0 14px rgba(16,185,129,0.9);"></div>
+        <div style="width:16px;height:16px;border-radius:9999px;background:#10b981;border:3px solid #ffffff;box-shadow:0 0 12px rgba(16,185,129,0.9);"></div>
       </div>
     `;
     userMarkerRef.current = new Marker({ element: runnerEl })
@@ -170,12 +186,10 @@ export default function HexRunMap({
     };
   }, []);
 
-  // Update GeoJSON layers whenever territories or active run trail changes
   useEffect(() => {
     syncGeoJson();
   }, [territories, myOwnerId, runPath]);
 
-  // Show start-point flag while running so runner knows where to close the Loop!
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -186,7 +200,7 @@ export default function HexRunMap({
         const el = document.createElement('div');
         el.innerHTML = `
           <div style="padding:3px 7px;border-radius:9999px;background:#0f172a;color:#34d399;border:1.5px solid #34d399;font-size:10px;font-weight:900;box-shadow:0 4px 12px rgba(0,0,0,0.45);white-space:nowrap;">
-            🏁 출발지 (돌아오면 루프!)
+            🏁 출발지
           </div>
         `;
         startMarkerRef.current = new Marker({ element: el, anchor: 'bottom' })
@@ -201,7 +215,6 @@ export default function HexRunMap({
     }
   }, [isRunning, runPath?.length > 0 ? runPath[0]?.lat : null]);
 
-  // Move runner marker & follow camera
   useEffect(() => {
     if (userMarkerRef.current && position) {
       userMarkerRef.current.setLngLat([position.lng, position.lat]);
@@ -210,11 +223,6 @@ export default function HexRunMap({
       mapRef.current.easeTo({ center: [position.lng, position.lat], duration: 350 });
     }
   }, [position, followUser]);
-
-  // Toggle 3D pitch smoothly
-  useEffect(() => {
-    mapRef.current?.easeTo({ pitch: is3D ? 42 : 0, duration: 500 });
-  }, [is3D]);
 
   return <div ref={containerRef} className="w-full h-full" />;
 }

@@ -76,8 +76,7 @@ export default function App() {
   const [territories, setTerritories] = useState(() => loadTerritories());
   const [runHistory, setRunHistory] = useState(() => loadRunHistory());
   const [position, setPosition] = useState(DEFAULT_POS);
-  const [placeName, setPlaceName] = useState('성동구 성수동');
-  const [is3D, setIs3D] = useState(true);
+  const [placeName, setPlaceName] = useState('위치 확인 중...');
   const [followUser, setFollowUser] = useState(true);
   const [toast, setToast] = useState(null);
 
@@ -384,12 +383,13 @@ export default function App() {
     }, 70);
   };
 
-  const findMyLocationOnce = () => {
+  const findMyLocationOnce = (silent = false) => {
     setFollowUser(true);
     if (!navigator.geolocation) {
-      mapRef.current?.flyTo({ center: [position.lng, position.lat], zoom: 15.5, duration: 700 });
+      if (!silent) showToast('이 브라우저에서는 위치 기능을 지원하지 않습니다');
       return;
     }
+    if (!silent) showToast('내 위치를 찾는 중...');
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const { latitude, longitude } = pos.coords;
@@ -397,14 +397,27 @@ export default function App() {
         lastFixRef.current = { lat: latitude, lng: longitude, t: Date.now() };
         setTerritories((cur) => seedSampleRivals(latitude, longitude, cur));
         maybeUpdatePlaceName(latitude, longitude, true);
-        mapRef.current?.flyTo({ center: [longitude, latitude], zoom: 15.5, duration: 800 });
+        mapRef.current?.jumpTo({ center: [longitude, latitude], zoom: 15.2 });
+        if (!silent) showToast('내 위치로 이동했습니다');
       },
-      () => {
-        mapRef.current?.flyTo({ center: [position.lng, position.lat], zoom: 15.5, duration: 700 });
+      (err) => {
+        setPlaceName('위치 권한 필요');
+        if (!silent) {
+          showToast(
+            err.code === 1
+              ? '위치 권한이 차단되어 있습니다 (주소창 왼쪽 자물쇠에서 허용)'
+              : '위치를 찾지 못했습니다. GPS를 켜고 다시 눌러주세요'
+          );
+        }
       },
-      { enableHighAccuracy: false, maximumAge: 60000, timeout: 7000 }
+      { enableHighAccuracy: false, maximumAge: 60000, timeout: 8000 }
     );
   };
+
+  // Automatically locate user on first open (no more stuck in Seongsu-dong!)
+  useEffect(() => {
+    findMyLocationOnce(true);
+  }, []);
 
   const resetAll = () => {
     if (!window.confirm('내 영토와 러닝 기록을 초기화할까요?')) return;
@@ -435,7 +448,6 @@ export default function App() {
         myOwnerId={myOwnerId}
         runPath={runPath}
         isRunning={isRunning}
-        is3D={is3D}
         simMode={simMode}
         followUser={followUser}
         onMapTapSim={handleMapTapSim}
@@ -467,24 +479,14 @@ export default function App() {
         </div>
       )}
 
-      {/* RIGHT COMPACT CONTROLS: 3D/2D + Recenter */}
-      <div className="fixed right-4 bottom-32 flex flex-col gap-2 z-[500]">
-        <button
-          onClick={() => setIs3D((v) => !v)}
-          className={`w-11 h-11 rounded-full backdrop-blur-xl border text-xs font-black flex items-center justify-center shadow-lg active:scale-90 transition ${
-            is3D ? 'bg-white text-slate-950 border-white' : 'bg-slate-950/80 text-white border-white/15'
-          }`}
-        >
-          {is3D ? '3D' : '2D'}
-        </button>
-        <button
-          onClick={findMyLocationOnce}
-          className="w-11 h-11 rounded-full bg-slate-950/80 backdrop-blur-xl border border-white/15 text-white flex items-center justify-center shadow-lg active:scale-90"
-          title="내 위치로"
-        >
-          <LocateFixed className="w-5 h-5" />
-        </button>
-      </div>
+      {/* SINGLE RIGHT RECENTER BUTTON */}
+      <button
+        onClick={() => findMyLocationOnce(false)}
+        className="fixed right-4 bottom-32 w-11 h-11 rounded-full bg-slate-950/85 backdrop-blur-xl border border-white/15 text-white flex items-center justify-center shadow-lg active:scale-90 z-[500]"
+        title="내 위치로"
+      >
+        <LocateFixed className="w-5 h-5" />
+      </button>
 
       {/* BOTTOM RUNNING CONSOLE */}
       <footer className="fixed bottom-5 left-4 right-4 max-w-[440px] mx-auto z-[500]">

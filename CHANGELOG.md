@@ -2,6 +2,12 @@
 
 MISTMAP(미스트맵)의 버전별 주요 업데이트 및 트러블슈팅 이력입니다.
 
+## [v0.8.1] - 2026-12-16
+### Fixed
+- **모바일 지도 미표시 문제 해결**: OpenFreeMap 벡터 스타일 대신 MapLibre GL 내부에 100% 안정적인 OpenStreetMap 타일 소스 적용
+- **초기 접속 시 내 위치 자동 탐색**: 성수동 기본 좌표에 머무르지 않고 접속 즉시 본인 실제 위치로 이동하도록 개선 (권한 차단 시 안내 표시)
+- **불필요한 `3D / 2D` 버튼 제거**: 깔끔한 평면 탑다운 지도 뷰로 단순화
+
 ## [v0.8] - 2026-12-16
 ### Changed (Pivot to Running-Only Hex Turf War)
 - **러닝 전용 육각형 땅따먹기 엔진 (`src/geo/hexGrid.js`, `src/components/HexRunMap.jsx`)**:
