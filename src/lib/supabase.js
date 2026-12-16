@@ -82,6 +82,61 @@ export async function upsertHexTerritories(hexIds, ownerId, ownerName) {
   return { ok: !error, error };
 }
 
+// Subscribe to live territory steals & live runner presence via Supabase Realtime
+export function subscribeHexRealtime(myOwnerId, { onTerritoryChange, onRunnersChange }) {
+  if (!supabase) return null;
+
+  const channel = supabase.channel('hexrun-live-arena', {
+    config: { presence: { key: myOwnerId } },
+  });
+
+  channel
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'hex_territories' },
+      (payload) => {
+        if (payload.new && onTerritoryChange) {
+          onTerritoryChange({
+            hexId: payload.new.hex_id,
+            ownerId: payload.new.owner_id,
+            ownerName: payload.new.owner_name,
+            updatedAt: new Date(payload.new.updated_at).getTime(),
+          });
+        }
+      }
+    )
+    .on('presence', { event: 'sync' }, () => {
+      const state = channel.presenceState();
+      const runners = [];
+      Object.entries(state).forEach(([key, metas]) => {
+        if (key === myOwnerId || !metas?.length) return;
+        const m = metas[0];
+        if (typeof m.lat === 'number' && typeof m.lng === 'number' && m.running) {
+          runners.push({
+            id: key,
+            name: m.name || '러너',
+            lat: m.lat,
+            lng: m.lng,
+            speedKmh: m.speedKmh || 0,
+          });
+        }
+      });
+      onRunnersChange?.(runners);
+    })
+    .subscribe();
+
+  return channel;
+}
+
+export function broadcastRunnerPresence(channel, payload) {
+  if (!channel) return;
+  try {
+    channel.track(payload);
+  } catch {
+    // ignore transient channel errors
+  }
+}
+
 export function mergeFogData(localData, cloudData) {
   if (!cloudData) return localData;
   const cellSet = new Set([...(cloudData.cells || []), ...(localData.cells || [])]);

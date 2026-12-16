@@ -30,10 +30,12 @@ import {
 } from './geo/runGuard';
 import { fogSound } from './geo/sound';
 import {
+  broadcastRunnerPresence,
   fetchAllHexTerritories,
   isSupabaseConfigured,
   signInWithOAuth,
   signOutUser,
+  subscribeHexRealtime,
   supabase,
   upsertHexTerritories,
 } from './lib/supabase';
@@ -94,11 +96,14 @@ export default function App() {
   const [simMode, setSimMode] = useState(false);
   const [simSpeedKmh, setSimSpeedKmh] = useState(10.5); // 10.5 = Running, 38 = Car cheat test!
 
-  // Modals
+  // Modals & Live Multiplayer State
   const [showSettings, setShowSettings] = useState(false);
+  const [showRank, setShowRank] = useState(false);
+  const [liveRunners, setLiveRunners] = useState([]);
   const [runSummary, setRunSummary] = useState(null);
 
   const mapRef = useRef(null);
+  const realtimeChannelRef = useRef(null);
   const watchIdRef = useRef(null);
   const lastFixRef = useRef({ lat: DEFAULT_POS.lat, lng: DEFAULT_POS.lng, t: Date.now() });
   const lastGeoRef = useRef({ lat: DEFAULT_POS.lat, lng: DEFAULT_POS.lng });
@@ -132,8 +137,50 @@ export default function App() {
       }
     });
 
-    return () => sub.subscription.unsubscribe();
-  }, []);
+    // Live multiplayer territory steals + live running players on map!
+    const ch = subscribeHexRealtime(myOwnerId, {
+      onTerritoryChange: (change) => {
+        setTerritories((cur) => {
+          const prev = cur[change.hexId];
+          if (prev && prev.ownerId === myOwnerId && change.ownerId !== myOwnerId) {
+            fogSound.chest();
+            showToast(`⚔️ ${change.ownerName}님이 내 영토를 빼앗았습니다!`);
+          }
+          return {
+            ...cur,
+            [change.hexId]: {
+              ownerId: change.ownerId,
+              ownerName: change.ownerName,
+              updatedAt: change.updatedAt,
+            },
+          };
+        });
+      },
+      onRunnersChange: (runners) => setLiveRunners(runners),
+    });
+    realtimeChannelRef.current = ch;
+
+    return () => {
+      sub.subscription.unsubscribe();
+      if (ch && supabase) supabase.removeChannel(ch);
+    };
+  }, [myOwnerId]);
+
+  // Broadcast my live position while running so nearby runners see me!
+  useEffect(() => {
+    if (!realtimeChannelRef.current) return;
+    if (isRunning) {
+      broadcastRunnerPresence(realtimeChannelRef.current, {
+        running: true,
+        name: myOwnerName,
+        lat: position.lat,
+        lng: position.lng,
+        speedKmh: liveSpeedKmh,
+      });
+    } else {
+      broadcastRunnerPresence(realtimeChannelRef.current, { running: false });
+    }
+  }, [isRunning, position.lat, position.lng, myOwnerName]);
 
   // Live 1-second running stopwatch
   useEffect(() => {
@@ -449,6 +496,18 @@ export default function App() {
     [territories, myOwnerId]
   );
 
+  const leaderboard = useMemo(() => {
+    const counts = new Map();
+    Object.values(territories).forEach((t) => {
+      const prev = counts.get(t.ownerId) || { id: t.ownerId, name: t.ownerName || '러너', count: 0 };
+      prev.count += 1;
+      counts.set(t.ownerId, prev);
+    });
+    return Array.from(counts.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 10);
+  }, [territories]);
+
   const speedGuard = classifyRunSpeed(liveSpeedKmh);
 
   return (
@@ -458,6 +517,7 @@ export default function App() {
         position={position}
         territories={territories}
         myOwnerId={myOwnerId}
+        liveRunners={liveRunners}
         runPath={runPath}
         isRunning={isRunning}
         simMode={simMode}
@@ -468,12 +528,20 @@ export default function App() {
 
       {/* CLEAN TOP BAR */}
       <header className="fixed top-4 left-4 right-4 max-w-[460px] mx-auto flex items-center justify-between z-[500] pointer-events-none">
-        <div className="pointer-events-auto flex items-center gap-2 px-4 py-2 rounded-full bg-slate-950/80 backdrop-blur-xl border border-white/15 shadow-lg">
+        <button
+          onClick={() => setShowRank(true)}
+          className="pointer-events-auto flex items-center gap-2 px-4 py-2 rounded-full bg-slate-950/80 backdrop-blur-xl border border-white/15 shadow-lg active:scale-95 transition"
+        >
           <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
           <span className="text-xs font-extrabold text-white whitespace-nowrap">내 영토 {myHexCount}칸</span>
           <span className="text-white/25">·</span>
           <span className="text-xs font-semibold text-slate-300 truncate max-w-[110px]">{placeName}</span>
-        </div>
+          {liveRunners.length > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full bg-rose-500/25 text-rose-300 text-[10px] font-black">
+              LIVE {liveRunners.length}
+            </span>
+          )}
+        </button>
 
         <button
           onClick={() => setShowSettings(true)}
@@ -720,6 +788,49 @@ export default function App() {
             >
               <Trash2 className="w-3.5 h-3.5" /> 영토 및 기록 초기화
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* LEADERBOARD MODAL */}
+      {showRank && (
+        <div
+          className="fixed inset-0 z-[700] bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setShowRank(false)}
+        >
+          <div
+            className="w-full max-w-[400px] rounded-t-3xl sm:rounded-3xl bg-[#0e1424] border-t sm:border border-white/12 p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-base font-extrabold text-white flex items-center gap-1.5">
+                <Trophy className="w-4 h-4 text-amber-400" /> 영토 점령 랭킹 TOP 10
+              </h2>
+              <button onClick={() => setShowRank(false)} className="text-slate-400">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="space-y-2 max-h-[55dvh] overflow-y-auto">
+              {leaderboard.map((row, idx) => {
+                const isMe = row.id === myOwnerId;
+                return (
+                  <div
+                    key={row.id}
+                    className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl border ${
+                      isMe ? 'bg-emerald-500/15 border-emerald-400/45' : 'bg-white/[0.03] border-white/8'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-6 text-center text-xs font-black text-amber-300">{idx + 1}</span>
+                      <span className="text-xs font-bold text-white">
+                        {row.name} {isMe ? '(나)' : ''}
+                      </span>
+                    </div>
+                    <span className="text-xs font-black text-emerald-300">{row.count}칸</span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

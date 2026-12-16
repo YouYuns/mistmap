@@ -27,6 +27,7 @@ export default function HexRunMap({
   position,
   territories,
   myOwnerId,
+  liveRunners = [],
   runPath,
   isRunning,
   simMode,
@@ -38,6 +39,7 @@ export default function HexRunMap({
   const mapRef = useRef(null);
   const userMarkerRef = useRef(null);
   const startMarkerRef = useRef(null);
+  const rivalMarkersRef = useRef([]);
   const loadedRef = useRef(false);
   const propsRef = useRef({ simMode, isRunning, onMapTapSim, territories, myOwnerId, runPath });
 
@@ -181,6 +183,8 @@ export default function HexRunMap({
     return () => {
       userMarkerRef.current?.remove();
       startMarkerRef.current?.remove();
+      rivalMarkersRef.current.forEach((m) => m.remove());
+      rivalMarkersRef.current = [];
       map.remove();
       mapRef.current = null;
       loadedRef.current = false;
@@ -190,6 +194,31 @@ export default function HexRunMap({
   useEffect(() => {
     syncGeoJson();
   }, [territories, myOwnerId, runPath]);
+
+  // Render Live Other Runners on the map!
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    rivalMarkersRef.current.forEach((m) => m.remove());
+    rivalMarkersRef.current = [];
+
+    (liveRunners || []).forEach((r) => {
+      const el = document.createElement('div');
+      el.innerHTML = `
+        <div style="display:flex;flex-direction:column;align-items:center;">
+          <div style="padding:2px 6px;border-radius:9999px;background:rgba(244,63,94,0.92);color:#fff;font-size:9px;font-weight:800;white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,0.4);margin-bottom:2px;">
+            🏃 ${r.name}
+          </div>
+          <div style="width:12px;height:12px;border-radius:9999px;background:#f43f5e;border:2px solid #ffffff;box-shadow:0 0 10px rgba(244,63,94,0.85);"></div>
+        </div>
+      `;
+      const marker = new Marker({ element: el, anchor: 'bottom' })
+        .setLngLat([r.lng, r.lat])
+        .addTo(map);
+      rivalMarkersRef.current.push(marker);
+    });
+  }, [liveRunners]);
 
   useEffect(() => {
     const map = mapRef.current;

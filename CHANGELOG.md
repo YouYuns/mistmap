@@ -2,6 +2,16 @@
 
 MISTMAP(미스트맵)의 버전별 주요 업데이트 및 트러블슈팅 이력입니다.
 
+## [v0.9] - 2026-12-16
+### Added
+- **실시간 멀티플레이어 러너 & 영토 뺏김 알림 (Supabase Realtime)**:
+  - `hexrun-live-arena` Realtime Presence 채널로 현재 러닝 중인 주변 러너 아바타를 지도에 실시간 표시
+  - `postgres_changes` 구독으로 내 영토가 뺏기면 즉시 토스트 알림 & 지도 실시간 반영
+  - 상단 영토 필 클릭 시 **영토 점령 랭킹 TOP 10** 시트 제공
+- **Capacitor 안드로이드 네이티브 프로젝트(`/android`) 세팅**:
+  - `@capacitor/core`, `@capacitor/android`, `@capacitor/geolocation` 설치 및 `com.youyuns.mistmap` 안드로이드 앱 프로젝트 생성
+  - `AndroidManifest.xml`에 정밀 GPS 위치 권한(`ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`) 자동 등록
+
 ## [v0.8.2] - 2026-12-16
 ### Fixed
 - **육각형 영토 미표시(Stale Closure) 버그 수정**: `HexRunMap`의 `map.on('load')` 시점에 최신 `territories` 상태를 `propsRef`로 동기화하도록 수정해 본인 실제 위치 이동 즉시 육각형 영토가 정상 표시됨
