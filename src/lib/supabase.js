@@ -50,6 +50,38 @@ export async function saveCloudFogData(userId, fogData) {
   return { ok: !error, error };
 }
 
+export async function fetchAllHexTerritories() {
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from('hex_territories')
+    .select('hex_id, owner_id, owner_name, updated_at')
+    .limit(2000);
+  if (error || !data) return null;
+  const map = {};
+  for (const row of data) {
+    map[row.hex_id] = {
+      ownerId: row.owner_id,
+      ownerName: row.owner_name,
+      updatedAt: new Date(row.updated_at).getTime(),
+    };
+  }
+  return map;
+}
+
+export async function upsertHexTerritories(hexIds, ownerId, ownerName) {
+  if (!supabase || !ownerId || !hexIds?.length) return { ok: false };
+  const rows = hexIds.map((hex_id) => ({
+    hex_id,
+    owner_id: ownerId,
+    owner_name: ownerName || '러너',
+    updated_at: new Date().toISOString(),
+  }));
+  const { error } = await supabase
+    .from('hex_territories')
+    .upsert(rows, { onConflict: 'hex_id' });
+  return { ok: !error, error };
+}
+
 export function mergeFogData(localData, cloudData) {
   if (!cloudData) return localData;
   const cellSet = new Set([...(cloudData.cells || []), ...(localData.cells || [])]);

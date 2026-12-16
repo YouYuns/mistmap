@@ -2,6 +2,16 @@
 
 MISTMAP(미스트맵)의 버전별 주요 업데이트 및 트러블슈팅 이력입니다.
 
+## [v0.8] - 2026-12-16
+### Changed (Pivot to Running-Only Hex Turf War)
+- **러닝 전용 육각형 땅따먹기 엔진 (`src/geo/hexGrid.js`, `src/components/HexRunMap.jsx`)**:
+  - 지도를 150m 크기 육각형(Hex) 격자로 분할, MapLibre GL WebGL GeoJSON 네이티브 레이어로 60fps 3D 렌더링
+  - 내가 뛴 경로의 육각형을 실시간 점령하고, 상대 영토를 지나가면 즉시 빼앗는 초단순 룰
+  - **폐곡선 루프 보너스 (Paper.io 방식)**: 320m 이상 러닝 후 출발지(140m 이내)로 돌아와 닫힌 고리를 완성하면 Ray-Casting 알고리즘으로 안쪽 육각형 전체 일괄 점령
+- **차량·자전거·킥보드 치팅 차단 (`src/geo/runGuard.js`)**:
+  - 시속 `5.5 ~ 19.5 km/h` 러닝 구간만 점령 인정, `20km/h` 초과 시 즉시 경고 및 점령 차단
+- **Supabase 실시간 멀티플레이어 영토 테이블 (`hex_territories`)** 추가 및 실내 테스트 조깅 시뮬레이터(걷기 4km/h · 러닝 10.5km/h · 차량 38km/h 차단 검증) 탑재
+
 ## [v0.7] - 2026-12-16
 ### Changed
 - **지도 엔진 전면 업그레이드 (`Leaflet 2D → MapLibre GL 60fps 3D 벡터 지도`)**:
