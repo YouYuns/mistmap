@@ -230,7 +230,7 @@ export default function App() {
     }
 
     if (!navigator.geolocation) {
-      showToast('이 브라우저에서는 GPS를 지원하지 않습니다');
+      showToast('이 브라우저에서는 위치 기능을 지원하지 않습니다');
       return;
     }
 
@@ -239,25 +239,55 @@ export default function App() {
     showToast('현재 위치를 찾는 중...');
 
     let firstFix = true;
-    watchIdRef.current = navigator.geolocation.watchPosition(
-      (pos) => {
-        const { latitude, longitude } = pos.coords;
-        if (firstFix) {
-          firstFix = false;
-          visitPoint(latitude, longitude, { countDist: false, startNewSegment: true });
-          maybeUpdatePlaceName(latitude, longitude, true);
-          mapRef.current?.setView([latitude, longitude], 15, { animate: true });
-          showToast('실제 위치 기록을 시작했습니다');
-        } else {
-          visitPoint(latitude, longitude, { countDist: true, startNewSegment: false });
-        }
+    const onPos = (pos) => {
+      const { latitude, longitude } = pos.coords;
+      if (firstFix) {
+        firstFix = false;
+        visitPoint(latitude, longitude, { countDist: false, startNewSegment: true });
+        maybeUpdatePlaceName(latitude, longitude, true);
+        mapRef.current?.setView([latitude, longitude], 15, { animate: true });
+        showToast('내 위치를 찾았습니다!');
+      } else {
+        visitPoint(latitude, longitude, { countDist: true, startNewSegment: false });
+      }
+    };
+
+    // 1. Fast indoor-friendly initial fix (Wi-Fi / Cell tower -> 0.3s indoors!)
+    navigator.geolocation.getCurrentPosition(
+      onPos,
+      () => {
+        // Ignore fast-fix failure; high-accuracy watcher below will retry
       },
-      (err) => {
-        setGpsActive(false);
-        showToast(err.code === 1 ? '위치 권한을 허용해 주세요' : 'GPS 신호를 잡지 못했습니다');
-      },
-      { enableHighAccuracy: true, maximumAge: 1500, timeout: 12000 }
+      { enableHighAccuracy: false, maximumAge: 60000, timeout: 7000 }
     );
+
+    // 2. Continuous live tracking with automatic indoor fallback (never gives up on timeout!)
+    const startWatch = (highAccuracy) => {
+      if (watchIdRef.current !== null) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+      }
+      watchIdRef.current = navigator.geolocation.watchPosition(
+        onPos,
+        (err) => {
+          if (err.code === 1) {
+            setGpsActive(false);
+            showToast('위치 권한이 차단되어 있습니다 (주소창 왼쪽 아이콘에서 허용)');
+          } else if (highAccuracy) {
+            // Indoors GPS timeout -> seamlessly fall back to network/Wi-Fi location!
+            startWatch(false);
+          } else {
+            showToast('위치 신호가 약합니다. 창가나 실외에서 다시 시도해 주세요');
+          }
+        },
+        {
+          enableHighAccuracy: highAccuracy,
+          maximumAge: highAccuracy ? 5000 : 30000,
+          timeout: 25000,
+        }
+      );
+    };
+
+    startWatch(true);
   };
 
   const handleMapTapWalk = (targetLat, targetLng) => {
@@ -548,11 +578,15 @@ export default function App() {
         </div>
       )}
 
-      {/* SINGLE RIGHT-SIDE RECENTER BUTTON */}
+      {/* SINGLE RIGHT-SIDE RECENTER / FIND-ME BUTTON */}
       <button
         onClick={() => {
           setFollowUser(true);
-          mapRef.current?.setView([position.lat, position.lng], 15, { animate: true });
+          if (!gpsActive) {
+            toggleRealGps();
+          } else {
+            mapRef.current?.setView([position.lat, position.lng], 15, { animate: true });
+          }
         }}
         className="fixed right-4 bottom-24 w-11 h-11 rounded-full bg-slate-950/80 backdrop-blur-xl border border-white/15 text-white flex items-center justify-center shadow-lg active:scale-90 z-[500]"
         title="내 위치로"
