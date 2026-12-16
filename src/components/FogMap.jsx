@@ -351,11 +351,12 @@ export default function FogMap({
     (photoPins || []).forEach((pin) => {
       const icon = L.divIcon({
         className: '',
-        iconSize: [44, 50],
-        iconAnchor: [22, 46],
+        iconSize: [48, 58],
+        iconAnchor: [24, 54],
         html: `
-          <div style="width:42px;background:#fff;padding:3px 3px 8px 3px;border-radius:7px;box-shadow:0 8px 20px rgba(0,0,0,0.45);border:1px solid rgba(0,0,0,0.08);cursor:pointer;">
-            <img src="${pin.dataUrl}" style="width:36px;height:32px;object-fit:cover;border-radius:4px;display:block;" />
+          <div style="position:relative;width:46px;background:#ffffff;padding:3px 3px 9px 3px;border-radius:8px;box-shadow:0 10px 24px rgba(0,0,0,0.52);border:1.5px solid rgba(255,255,255,0.95);cursor:pointer;">
+            <img src="${pin.dataUrl}" style="width:40px;height:36px;object-fit:cover;border-radius:5px;display:block;background:#e2e8f0;" />
+            <div style="position:absolute;left:50%;bottom:-6px;transform:translateX(-50%) rotate(45deg);width:10px;height:10px;background:#ffffff;box-shadow:3px 3px 6px rgba(0,0,0,0.22);"></div>
           </div>
         `,
       });

@@ -1,14 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import exifr from 'exifr';
 import {
   Award,
   Calendar,
   Camera,
+  Check,
   Cloud,
   FileUp,
   Images,
   LocateFixed,
   LogOut,
+  MapPin,
   Navigation,
+  Pencil,
   Plane,
   Trash2,
   User,
@@ -46,13 +50,13 @@ function compressPhotoFile(file) {
     reader.onload = () => {
       const img = new Image();
       img.onload = () => {
-        const maxSide = 420;
+        const maxSide = 480;
         const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
         const c = document.createElement('canvas');
         c.width = Math.round(img.width * scale);
         c.height = Math.round(img.height * scale);
         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-        resolve(c.toDataURL('image/jpeg', 0.8));
+        resolve(c.toDataURL('image/jpeg', 0.82));
       };
       img.onerror = reject;
       img.src = reader.result;
@@ -76,10 +80,10 @@ export default function App() {
 
   // Unified Bottom Sheet: null | 'menu' | 'flight'
   const [activeSheet, setActiveSheet] = useState(null);
-  const [menuTab, setMenuTab] = useState('dex'); // 'dex' | 'import' | 'account'
+  const [menuTab, setMenuTab] = useState('dex'); // 'dex' | 'photos' | 'import' | 'account'
   const [dexTab, setDexTab] = useState('hangang');
 
-  // Import sinceDate filter (default: start of current year or any chosen date)
+  // Import sinceDate filter
   const [sinceDate, setSinceDate] = useState('2025-01-01');
   const [importing, setImporting] = useState(false);
 
@@ -87,11 +91,17 @@ export default function App() {
   const [fromAirport, setFromAirport] = useState('GMP');
   const [toAirport, setToAirport] = useState('CJU');
 
-  // Photo pin modal
+  // Photo pin create modal (supports auto-detecting EXIF GPS of selected photo!)
   const [showPhotoCreate, setShowPhotoCreate] = useState(false);
   const [draftPhotoUrl, setDraftPhotoUrl] = useState(null);
   const [draftMemo, setDraftMemo] = useState('');
+  const [draftPhotoMeta, setDraftPhotoMeta] = useState(null); // { lat, lng, date } if EXIF found
+  const [usePhotoLocation, setUsePhotoLocation] = useState(true);
+
+  // Polaroid viewer + inline memo editing
   const [selectedPin, setSelectedPin] = useState(null);
+  const [editingMemo, setEditingMemo] = useState(false);
+  const [editMemoText, setEditMemoText] = useState('');
 
   const mapRef = useRef(null);
   const watchIdRef = useRef(null);
@@ -252,16 +262,12 @@ export default function App() {
       }
     };
 
-    // 1. Fast indoor-friendly initial fix (Wi-Fi / Cell tower -> 0.3s indoors!)
     navigator.geolocation.getCurrentPosition(
       onPos,
-      () => {
-        // Ignore fast-fix failure; high-accuracy watcher below will retry
-      },
+      () => {},
       { enableHighAccuracy: false, maximumAge: 60000, timeout: 7000 }
     );
 
-    // 2. Continuous live tracking with automatic indoor fallback (never gives up on timeout!)
     const startWatch = (highAccuracy) => {
       if (watchIdRef.current !== null) {
         navigator.geolocation.clearWatch(watchIdRef.current);
@@ -273,7 +279,6 @@ export default function App() {
             setGpsActive(false);
             showToast('위치 권한이 차단되어 있습니다 (주소창 왼쪽 아이콘에서 허용)');
           } else if (highAccuracy) {
-            // Indoors GPS timeout -> seamlessly fall back to network/Wi-Fi location!
             startWatch(false);
           } else {
             showToast('위치 신호가 약합니다. 창가나 실외에서 다시 시도해 주세요');
@@ -356,15 +361,15 @@ export default function App() {
       const first = res.points[0];
       setActiveSheet(null);
       setFollowUser(false);
-      mapRef.current?.setView([first.lat, first.lng], 12, { animate: true });
-      showToast(`📸 사진 ${res.points.length}곳의 안개를 한 번에 걷었습니다!`);
+      mapRef.current?.flyTo([first.lat, first.lng], 13, { duration: 1.0 });
+      showToast(`사진 ${res.points.length}곳의 안개를 한 번에 걷었습니다!`);
     } finally {
       setImporting(false);
       e.target.value = '';
     }
   };
 
-  // Import Google Timeline JSON or GPX File (Date Filter!)
+  // Import Google Timeline JSON or GPX File
   const handleTimelineImport = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -403,9 +408,9 @@ export default function App() {
       setActiveSheet(null);
       setFollowUser(false);
       if (res.firstPoint) {
-        mapRef.current?.setView([res.firstPoint.lat, res.firstPoint.lng], 12, { animate: true });
+        mapRef.current?.flyTo([res.firstPoint.lat, res.firstPoint.lng], 12, { duration: 1.0 });
       }
-      showToast(`🗺️ 과거 이동 경로 ${res.pointCount.toLocaleString()}개 지점을 불러왔습니다!`);
+      showToast(`과거 이동 경로 ${res.pointCount.toLocaleString()}개 지점을 불러왔습니다!`);
     } catch {
       showToast('파일 형식을 읽지 못했습니다 (구글 타임라인 JSON / GPX 지원)');
     } finally {
@@ -416,9 +421,7 @@ export default function App() {
 
   const handleOAuthLogin = async (provider) => {
     const { error } = await signInWithOAuth(provider);
-    if (error) {
-      showToast(error.message);
-    }
+    if (error) showToast(error.message);
   };
 
   const handleLogout = async () => {
@@ -459,45 +462,102 @@ export default function App() {
     showToast(`${a1.code} → ${a2.code} 비행 항로가 기록되었습니다`);
   };
 
+  // Single Photo Pin selection with automatic EXIF GPS detection!
   const handlePhotoFileChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const compressed = await compressPhotoFile(file);
+      const [compressed, exif] = await Promise.all([
+        compressPhotoFile(file),
+        exifr.parse(file, ['latitude', 'longitude', 'DateTimeOriginal', 'CreateDate']).catch(() => null),
+      ]);
       setDraftPhotoUrl(compressed);
+      if (exif && typeof exif.latitude === 'number' && typeof exif.longitude === 'number') {
+        const rawDate = exif.DateTimeOriginal || exif.CreateDate;
+        const d = rawDate instanceof Date ? rawDate.toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10);
+        setDraftPhotoMeta({ lat: exif.latitude, lng: exif.longitude, date: d });
+        setUsePhotoLocation(true);
+      } else {
+        setDraftPhotoMeta(null);
+        setUsePhotoLocation(false);
+      }
     } catch {
       showToast('사진을 불러오지 못했습니다');
     }
   };
 
-  const handleSavePhotoPin = () => {
+  const handleSavePhotoPin = async () => {
     if (!draftPhotoUrl) {
       showToast('사진을 먼저 선택해 주세요');
       return;
     }
-    const today = new Date().toISOString().slice(0, 10);
+
+    const useExif = Boolean(draftPhotoMeta && usePhotoLocation);
+    const pinLat = useExif ? draftPhotoMeta.lat : position.lat;
+    const pinLng = useExif ? draftPhotoMeta.lng : position.lng;
+    const pinDate = useExif ? draftPhotoMeta.date : new Date().toISOString().slice(0, 10);
+
+    let pinPlace = placeName;
+    if (useExif) {
+      const fetched = await fetchKoreanPlaceName(pinLat, pinLng);
+      if (fetched) pinPlace = fetched;
+    }
+
     const newPin = {
       id: Date.now(),
-      lat: position.lat,
-      lng: position.lng,
+      lat: pinLat,
+      lng: pinLng,
       dataUrl: draftPhotoUrl,
-      memo: draftMemo.trim() || `${placeName}`,
-      placeName,
-      date: today,
+      memo: draftMemo.trim() || `${pinPlace}의 기록`,
+      placeName: pinPlace,
+      date: pinDate,
     };
+
     fogSound.chest();
     setData((cur) => {
+      const cellSet = new Set(cur.cells);
+      cellsAlongSegment(pinLat, pinLng, pinLat, pinLng).forEach((k) => cellSet.add(k));
       const updated = {
         ...cur,
-        photoPins: [...(cur.photoPins || []), newPin],
+        cells: Array.from(cellSet),
+        paths: useExif ? [...cur.paths, [{ lat: pinLat, lng: pinLng, mode: 'photo' }]] : cur.paths,
+        photoPins: [newPin, ...(cur.photoPins || [])],
       };
       saveFogData(updated);
       return updated;
     });
+
     setDraftPhotoUrl(null);
     setDraftMemo('');
+    setDraftPhotoMeta(null);
     setShowPhotoCreate(false);
-    showToast('사진이 지도에 기록되었습니다');
+    if (useExif) {
+      setFollowUser(false);
+      mapRef.current?.flyTo([pinLat, pinLng], 15, { duration: 1.0 });
+    }
+    showToast('사진과 메모가 지도에 기록되었습니다');
+  };
+
+  const openPinViewer = (pin) => {
+    setSelectedPin(pin);
+    setEditMemoText(pin.memo || '');
+    setEditingMemo(false);
+  };
+
+  const handleUpdatePinMemo = () => {
+    if (!selectedPin) return;
+    const trimmed = editMemoText.trim() || selectedPin.placeName;
+    setData((cur) => {
+      const nextPins = (cur.photoPins || []).map((p) =>
+        p.id === selectedPin.id ? { ...p, memo: trimmed } : p
+      );
+      const updated = { ...cur, photoPins: nextPins };
+      saveFogData(updated);
+      return updated;
+    });
+    setSelectedPin((prev) => (prev ? { ...prev, memo: trimmed } : null));
+    setEditingMemo(false);
+    showToast('메모가 수정되었습니다');
   };
 
   const handleDeletePhotoPin = (pinId) => {
@@ -510,6 +570,7 @@ export default function App() {
       return updated;
     });
     setSelectedPin(null);
+    showToast('사진 핀을 삭제했습니다');
   };
 
   const resetProgress = () => {
@@ -537,6 +598,10 @@ export default function App() {
       ? `${stats.areaKm2.toFixed(2)} km²`
       : `${Math.round(stats.areaM2).toLocaleString()} m²`;
   const unlockedCount = (data.unlockedLandmarks || []).length;
+  const photoPinsSorted = useMemo(
+    () => [...(data.photoPins || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '')),
+    [data.photoPins]
+  );
 
   return (
     <div className="relative h-[100dvh] w-full bg-[#0b1120] overflow-hidden">
@@ -551,7 +616,7 @@ export default function App() {
         walkMode={!gpsActive}
         followUser={followUser}
         onMapTapWalk={handleMapTapWalk}
-        onSelectPhotoPin={(pin) => setSelectedPin(pin)}
+        onSelectPhotoPin={openPinViewer}
         mapRefOut={mapRef}
       />
 
@@ -595,7 +660,7 @@ export default function App() {
       </button>
 
       {/* CLEAN 3-TAB FLOATING BAR */}
-      <nav className="fixed bottom-5 left-1/2 -translate-x-1/2 w-[calc(100%-32px)] max-w-[340px] z-[500]">
+      <nav className="fixed bottom-5 left-1/2 -translate-x-1/2 w-[calc(100%-32px)] max-w-[350px] z-[500]">
         <div className="grid grid-cols-3 gap-1 p-1.5 rounded-full bg-slate-950/82 backdrop-blur-xl border border-white/15 shadow-2xl">
           <button
             onClick={toggleRealGps}
@@ -620,12 +685,12 @@ export default function App() {
             className="py-2.5 rounded-full text-xs font-bold text-slate-200 hover:bg-white/10 flex items-center justify-center gap-1.5 transition active:scale-95"
           >
             <Award className="w-4 h-4" />
-            <span>도감 · 기록</span>
+            <span>도감 · 앨범</span>
           </button>
         </div>
       </nav>
 
-      {/* UNIFIED SHEET: 도감 | 과거 가져오기(날짜 필터) | 계정(카카오·구글 로그인) */}
+      {/* UNIFIED SHEET: 도감 | 내 사진 앨범 | 과거 가져오기 | 계정 */}
       {activeSheet === 'menu' && (
         <div
           className="fixed inset-0 z-[700] bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
@@ -649,17 +714,18 @@ export default function App() {
               </button>
             </div>
 
-            {/* Top 3 Section Switcher */}
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-white/5 mb-4">
+            {/* 4-Section Switcher */}
+            <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-white/5 mb-4">
               {[
-                { id: 'dex', label: '현실 도감' },
-                { id: 'import', label: '과거 가져오기' },
-                { id: 'account', label: user ? '내 계정' : '로그인' },
+                { id: 'dex', label: '도감' },
+                { id: 'photos', label: `앨범 ${photoPinsSorted.length}` },
+                { id: 'import', label: '가져오기' },
+                { id: 'account', label: user ? '계정' : '로그인' },
               ].map((t) => (
                 <button
                   key={t.id}
                   onClick={() => setMenuTab(t.id)}
-                  className={`py-2 rounded-xl text-xs font-bold transition ${
+                  className={`py-2 rounded-xl text-[11px] font-bold transition ${
                     menuTab === t.id ? 'bg-white text-slate-950' : 'text-slate-300'
                   }`}
                 >
@@ -693,7 +759,7 @@ export default function App() {
                         onClick={() => {
                           setActiveSheet(null);
                           setFollowUser(false);
-                          mapRef.current?.setView([lm.lat, lm.lng], 15, { animate: true });
+                          mapRef.current?.flyTo([lm.lat, lm.lng], 15, { duration: 1.0 });
                         }}
                         className={`text-left p-3 rounded-2xl border transition active:scale-97 ${
                           isUnlocked
@@ -714,7 +780,67 @@ export default function App() {
               </>
             )}
 
-            {/* TAB 2: PAST RECORD IMPORT (WITH DATE FILTER!) */}
+            {/* TAB 2: PHOTO ALBUM TIMELINE */}
+            {menuTab === 'photos' && (
+              <div className="overflow-y-auto flex-1 pr-0.5">
+                {photoPinsSorted.length === 0 ? (
+                  <div className="py-10 text-center">
+                    <Camera className="w-10 h-10 text-slate-500 mx-auto mb-2.5" />
+                    <div className="text-sm font-bold text-slate-200">아직 지도에 남긴 사진이 없어요</div>
+                    <p className="text-xs text-slate-400 mt-1 mb-4">
+                      방문한 곳의 사진과 한 줄 메모를 폴라로이드 핀으로 남겨보세요
+                    </p>
+                    <div className="flex items-center justify-center gap-2">
+                      <button
+                        onClick={() => {
+                          setActiveSheet(null);
+                          setShowPhotoCreate(true);
+                        }}
+                        className="px-4 py-2 rounded-xl bg-white text-slate-950 text-xs font-extrabold active:scale-95"
+                      >
+                        첫 사진 핀 남기기
+                      </button>
+                      <button
+                        onClick={() => setMenuTab('import')}
+                        className="px-4 py-2 rounded-xl bg-white/10 text-white text-xs font-bold active:scale-95"
+                      >
+                        사진첩 일괄 가져오기
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {photoPinsSorted.map((pin) => (
+                      <button
+                        key={pin.id}
+                        onClick={() => {
+                          setActiveSheet(null);
+                          setFollowUser(false);
+                          mapRef.current?.flyTo([pin.lat, pin.lng], 15, { duration: 1.0 });
+                          setTimeout(() => openPinViewer(pin), 350);
+                        }}
+                        className="text-left rounded-2xl overflow-hidden bg-white/[0.04] border border-white/10 active:scale-97 transition"
+                      >
+                        <img
+                          src={pin.dataUrl}
+                          alt={pin.memo}
+                          className="w-full h-28 object-cover bg-slate-900"
+                        />
+                        <div className="p-2.5">
+                          <div className="text-xs font-bold text-white truncate">{pin.memo}</div>
+                          <div className="flex items-center justify-between text-[10px] text-slate-400 mt-1">
+                            <span className="truncate max-w-[90px]">{pin.placeName}</span>
+                            <span>{pin.date}</span>
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 3: PAST RECORD IMPORT (WITH DATE FILTER!) */}
             {menuTab === 'import' && (
               <div className="space-y-3 overflow-y-auto">
                 <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5">
@@ -745,7 +871,6 @@ export default function App() {
                   </p>
                 </div>
 
-                {/* Batch EXIF Photo Import */}
                 <label className="block w-full p-3.5 rounded-2xl bg-white/[0.05] border border-white/12 cursor-pointer active:scale-98 transition">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-cyan-500/20 text-cyan-300 flex items-center justify-center shrink-0">
@@ -770,7 +895,6 @@ export default function App() {
                   />
                 </label>
 
-                {/* Google Timeline JSON / GPX File Import */}
                 <label className="block w-full p-3.5 rounded-2xl bg-white/[0.05] border border-white/12 cursor-pointer active:scale-98 transition">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0">
@@ -792,7 +916,6 @@ export default function App() {
                   />
                 </label>
 
-                {/* Flight Route Shortcut */}
                 <button
                   onClick={() => setActiveSheet('flight')}
                   className="w-full text-left p-3.5 rounded-2xl bg-white/[0.05] border border-white/12 flex items-center gap-3 active:scale-98 transition"
@@ -810,7 +933,7 @@ export default function App() {
               </div>
             )}
 
-            {/* TAB 3: KAKAO & GOOGLE LOGIN + CLOUD SYNC */}
+            {/* TAB 4: KAKAO & GOOGLE LOGIN + CLOUD SYNC */}
             {menuTab === 'account' && (
               <div className="space-y-3">
                 <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-4">
@@ -862,7 +985,7 @@ export default function App() {
                       </button>
                       {!isSupabaseConfigured && (
                         <p className="text-[11px] text-amber-300/80 pt-1">
-                          ※ 현재 로컬 테스트 모드입니다. Vercel/환경변수에 Supabase 키를 연결하면 카카오·구글 로그인이 즉시 활성화됩니다.
+                          ※ Supabase 환경변수를 연결하면 카카오·구글 로그인이 즉시 활성화됩니다.
                         </p>
                       )}
                     </div>
@@ -870,7 +993,7 @@ export default function App() {
                 </div>
 
                 <div className="pt-2 flex items-center justify-between text-[11px] text-slate-400">
-                  <span>사진 핀 {(data.photoPins || []).length}장 · 비행 {stats.flightKm}km</span>
+                  <span>사진 핀 {photoPinsSorted.length}장 · 비행 {stats.flightKm}km</span>
                   <button onClick={resetProgress} className="text-rose-400 font-semibold flex items-center gap-1">
                     <Trash2 className="w-3.5 h-3.5" /> 기록 초기화
                   </button>
@@ -931,7 +1054,7 @@ export default function App() {
         </div>
       )}
 
-      {/* PHOTO PIN CREATE MODAL */}
+      {/* PHOTO PIN CREATE MODAL (with EXIF location auto-detection!) */}
       {showPhotoCreate && (
         <div
           className="fixed inset-0 z-[700] bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
@@ -948,7 +1071,7 @@ export default function App() {
               </button>
             </div>
 
-            <label className="w-full h-44 rounded-2xl border border-dashed border-white/20 bg-white/[0.03] overflow-hidden cursor-pointer flex flex-col items-center justify-center mb-3">
+            <label className="w-full h-48 rounded-2xl border border-dashed border-white/20 bg-white/[0.03] overflow-hidden cursor-pointer flex flex-col items-center justify-center mb-3">
               {draftPhotoUrl ? (
                 <img src={draftPhotoUrl} alt="미리보기" className="w-full h-full object-cover" />
               ) : (
@@ -960,12 +1083,26 @@ export default function App() {
               <input type="file" accept="image/*" onChange={handlePhotoFileChange} className="hidden" />
             </label>
 
+            {draftPhotoMeta && (
+              <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-emerald-500/12 border border-emerald-400/30 mb-3 text-xs">
+                <span className="text-emerald-300 font-semibold flex items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5" /> 사진 촬영 위치 감지됨 ({draftPhotoMeta.date})
+                </span>
+                <button
+                  onClick={() => setUsePhotoLocation((v) => !v)}
+                  className="text-[11px] font-bold text-white underline"
+                >
+                  {usePhotoLocation ? '촬영 위치에 꽂기' : '현재 위치에 꽂기'}
+                </button>
+              </div>
+            )}
+
             <input
               type="text"
-              maxLength={40}
+              maxLength={60}
               value={draftMemo}
               onChange={(e) => setDraftMemo(e.target.value)}
-              placeholder={`${placeName}에서의 한 줄 기록`}
+              placeholder={`${placeName}에서의 한 줄 메모`}
               className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-sm text-white placeholder-slate-500 mb-3"
             />
 
@@ -979,14 +1116,14 @@ export default function App() {
         </div>
       )}
 
-      {/* POLAROID PHOTO VIEWER */}
+      {/* POLAROID PHOTO VIEWER + INLINE MEMO EDITOR */}
       {selectedPin && (
         <div
           className="fixed inset-0 z-[750] bg-black/75 backdrop-blur-xs flex items-center justify-center p-5"
           onClick={() => setSelectedPin(null)}
         >
           <div
-            className="w-full max-w-[320px] bg-white rounded-2xl p-3 pb-5 shadow-2xl text-slate-900"
+            className="w-full max-w-[330px] bg-white rounded-2xl p-3 pb-4 shadow-2xl text-slate-900"
             onClick={(e) => e.stopPropagation()}
           >
             <img
@@ -994,13 +1131,47 @@ export default function App() {
               alt={selectedPin.memo}
               className="w-full aspect-square object-cover rounded-xl bg-slate-100"
             />
+
             <div className="mt-3 px-1">
-              <div className="text-sm font-bold text-slate-900">{selectedPin.memo}</div>
-              <div className="flex items-center justify-between text-[11px] text-slate-500 mt-1">
+              {editingMemo ? (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={editMemoText}
+                    onChange={(e) => setEditMemoText(e.target.value)}
+                    autoFocus
+                    className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 text-sm font-semibold text-slate-900"
+                  />
+                  <button
+                    onClick={handleUpdatePinMemo}
+                    className="p-2 rounded-lg bg-slate-900 text-white"
+                  >
+                    <Check className="w-4 h-4" />
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-start justify-between gap-2">
+                  <div className="text-sm font-bold text-slate-900 leading-snug">{selectedPin.memo}</div>
+                  <button
+                    onClick={() => {
+                      setEditMemoText(selectedPin.memo || '');
+                      setEditingMemo(true);
+                    }}
+                    className="p-1 text-slate-400 hover:text-slate-700 shrink-0"
+                    title="메모 수정"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between text-[11px] text-slate-500 mt-1.5">
                 <span>{selectedPin.placeName}</span>
                 <span>{selectedPin.date}</span>
               </div>
             </div>
+
             <div className="flex items-center justify-between mt-4 pt-3 border-t border-slate-200">
               <button
                 onClick={() => handleDeletePhotoPin(selectedPin.id)}
