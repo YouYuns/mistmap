@@ -5,7 +5,7 @@
 
 ![Status](https://img.shields.io/badge/Status-Production-10b981?style=flat-square)
 ![Stack](https://img.shields.io/badge/React_19-Vite_6-3b82f6?style=flat-square)
-![Map](https://img.shields.io/badge/Leaflet-Canvas_Gaussian_Fog-06b6d4?style=flat-square)
+![Map](https://img.shields.io/badge/MapLibre_GL-3D_Vector_%26_Gaussian_Fog-06b6d4?style=flat-square)
 ![Auth](https://img.shields.io/badge/Supabase-Auth_%26_RLS_Sync-3ecf8e?style=flat-square)
 
 ---

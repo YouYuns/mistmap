@@ -12,6 +12,7 @@ import {
   LogOut,
   MapPin,
   Navigation,
+  Palette,
   Pencil,
   Plane,
   Trash2,
@@ -31,6 +32,7 @@ import {
 } from './geo/fogStore';
 import { importPhotosWithExif, importTimelineOrGpx } from './geo/importers';
 import { LANDMARK_CATEGORIES, LANDMARKS } from './geo/landmarks';
+import { MIST_THEME_LIST, evaluateMissions } from './geo/missions';
 import { fogSound } from './geo/sound';
 import {
   fetchCloudFogData,
@@ -71,6 +73,7 @@ export default function App() {
   const [position, setPosition] = useState(DEFAULT_POS);
   const [placeName, setPlaceName] = useState('성동구 성수동');
   const [gpsActive, setGpsActive] = useState(false);
+  const [is3D, setIs3D] = useState(true);
   const [followUser, setFollowUser] = useState(true);
   const [toast, setToast] = useState(null);
 
@@ -80,7 +83,8 @@ export default function App() {
 
   // Unified Bottom Sheet: null | 'menu' | 'flight'
   const [activeSheet, setActiveSheet] = useState(null);
-  const [menuTab, setMenuTab] = useState('dex'); // 'dex' | 'photos' | 'import' | 'account'
+  const [menuTab, setMenuTab] = useState('missions'); // 'missions' | 'photos' | 'import' | 'account'
+  const [missionSubTab, setMissionSubTab] = useState('challenges'); // 'challenges' | 'dex' | 'themes'
   const [dexTab, setDexTab] = useState('hangang');
 
   // Import sinceDate filter
@@ -91,11 +95,11 @@ export default function App() {
   const [fromAirport, setFromAirport] = useState('GMP');
   const [toAirport, setToAirport] = useState('CJU');
 
-  // Photo pin create modal (supports auto-detecting EXIF GPS of selected photo!)
+  // Photo pin create modal
   const [showPhotoCreate, setShowPhotoCreate] = useState(false);
   const [draftPhotoUrl, setDraftPhotoUrl] = useState(null);
   const [draftMemo, setDraftMemo] = useState('');
-  const [draftPhotoMeta, setDraftPhotoMeta] = useState(null); // { lat, lng, date } if EXIF found
+  const [draftPhotoMeta, setDraftPhotoMeta] = useState(null);
   const [usePhotoLocation, setUsePhotoLocation] = useState(true);
 
   // Polaroid viewer + inline memo editing
@@ -117,10 +121,9 @@ export default function App() {
     }, 2600);
   };
 
-  // Subscribe to Supabase Auth (Kakao & Google OAuth)
+  // Subscribe to Supabase Auth
   useEffect(() => {
     if (!supabase) return;
-
     const handleSession = async (session) => {
       const u = session?.user || null;
       setUser(u);
@@ -139,15 +142,12 @@ export default function App() {
         setSyncState('로컬 저장');
       }
     };
-
     supabase.auth.getSession().then(({ data: s }) => handleSession(s.session));
-    const { data: sub } = supabase.auth.onAuthStateChange((_ev, session) => {
-      handleSession(session);
-    });
+    const { data: sub } = supabase.auth.onAuthStateChange((_ev, session) => handleSession(session));
     return () => sub.subscription.unsubscribe();
   }, []);
 
-  // Debounced auto cloud backup whenever data changes for logged-in user
+  // Debounced cloud backup
   useEffect(() => {
     if (!user || !supabase) return;
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
@@ -171,6 +171,7 @@ export default function App() {
 
   const visitPoint = (lat, lng, options = { countDist: true, startNewSegment: false }) => {
     const now = Date.now();
+    const hour = new Date(now).getHours();
     const prev = lastFixRef.current;
     const distM = options.countDist && prev ? haversineMeters(prev.lat, prev.lng, lat, lng) : 0;
     const dtSec = Math.max(0.2, (now - prev.t) / 1000);
@@ -189,6 +190,9 @@ export default function App() {
     setData((cur) => {
       const cellSet = new Set(cur.cells);
       for (const k of segmentCells) cellSet.add(k);
+
+      const hourSet = new Set(cur.visitedHours || []);
+      if (options.countDist) hourSet.add(hour);
 
       const unlockedSet = new Set(cur.unlockedLandmarks || []);
       let newlyUnlocked = null;
@@ -215,6 +219,7 @@ export default function App() {
         ...cur,
         cells: Array.from(cellSet),
         paths: nextPaths,
+        visitedHours: Array.from(hourSet),
         unlockedLandmarks: Array.from(unlockedSet),
         distanceM: cur.distanceM + (distM < 5000 ? distM : 0),
       };
@@ -255,7 +260,7 @@ export default function App() {
         firstFix = false;
         visitPoint(latitude, longitude, { countDist: false, startNewSegment: true });
         maybeUpdatePlaceName(latitude, longitude, true);
-        mapRef.current?.setView([latitude, longitude], 15, { animate: true });
+        mapRef.current?.flyTo({ center: [longitude, latitude], zoom: 15.5, duration: 900 });
         showToast('내 위치를 찾았습니다!');
       } else {
         visitPoint(latitude, longitude, { countDist: true, startNewSegment: false });
@@ -319,7 +324,6 @@ export default function App() {
     }, 40);
   };
 
-  // Batch Import Phone Photos (EXIF GPS + Date Filter!)
   const handleBatchPhotoImport = async (e) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
@@ -361,7 +365,7 @@ export default function App() {
       const first = res.points[0];
       setActiveSheet(null);
       setFollowUser(false);
-      mapRef.current?.flyTo([first.lat, first.lng], 13, { duration: 1.0 });
+      mapRef.current?.flyTo({ center: [first.lng, first.lat], zoom: 13, duration: 1000 });
       showToast(`사진 ${res.points.length}곳의 안개를 한 번에 걷었습니다!`);
     } finally {
       setImporting(false);
@@ -369,7 +373,6 @@ export default function App() {
     }
   };
 
-  // Import Google Timeline JSON or GPX File
   const handleTimelineImport = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -408,7 +411,7 @@ export default function App() {
       setActiveSheet(null);
       setFollowUser(false);
       if (res.firstPoint) {
-        mapRef.current?.flyTo([res.firstPoint.lat, res.firstPoint.lng], 12, { duration: 1.0 });
+        mapRef.current?.flyTo({ center: [res.firstPoint.lng, res.firstPoint.lat], zoom: 12, duration: 1000 });
       }
       showToast(`과거 이동 경로 ${res.pointCount.toLocaleString()}개 지점을 불러왔습니다!`);
     } catch {
@@ -454,15 +457,14 @@ export default function App() {
     setFollowUser(false);
     mapRef.current?.fitBounds(
       [
-        [a1.lat, a1.lng],
-        [a2.lat, a2.lng],
+        [Math.min(a1.lng, a2.lng), Math.min(a1.lat, a2.lat)],
+        [Math.max(a1.lng, a2.lng), Math.max(a1.lat, a2.lat)],
       ],
-      { padding: [64, 64], animate: true }
+      { padding: 64, duration: 900 }
     );
     showToast(`${a1.code} → ${a2.code} 비행 항로가 기록되었습니다`);
   };
 
-  // Single Photo Pin selection with automatic EXIF GPS detection!
   const handlePhotoFileChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -533,7 +535,7 @@ export default function App() {
     setShowPhotoCreate(false);
     if (useExif) {
       setFollowUser(false);
-      mapRef.current?.flyTo([pinLat, pinLng], 15, { duration: 1.0 });
+      mapRef.current?.flyTo({ center: [pinLng, pinLat], zoom: 15.5, duration: 900 });
     }
     showToast('사진과 메모가 지도에 기록되었습니다');
   };
@@ -573,6 +575,19 @@ export default function App() {
     showToast('사진 핀을 삭제했습니다');
   };
 
+  const selectMistTheme = (theme) => {
+    if (completedMissionCount < theme.reqMissions) {
+      showToast(`미션 ${theme.reqMissions}개 달성 시 해금됩니다!`);
+      return;
+    }
+    setData((cur) => {
+      const updated = { ...cur, mistThemeId: theme.id };
+      saveFogData(updated);
+      return updated;
+    });
+    showToast(`안개 테마 변경 · ${theme.name}`);
+  };
+
   const resetProgress = () => {
     if (!window.confirm('탐험 기록을 초기화할까요?')) return;
     const empty = {
@@ -581,6 +596,8 @@ export default function App() {
       flights: [],
       unlockedLandmarks: [],
       photoPins: [],
+      visitedHours: [],
+      mistThemeId: 'midnight',
       distanceM: 0,
       flightKm: 0,
       points: 0,
@@ -593,6 +610,8 @@ export default function App() {
   };
 
   const stats = useMemo(() => computeStats(data), [data]);
+  const missions = useMemo(() => evaluateMissions(data), [data]);
+  const completedMissionCount = missions.filter((m) => m.done).length;
   const areaLabel =
     stats.areaKm2 >= 0.1
       ? `${stats.areaKm2.toFixed(2)} km²`
@@ -604,8 +623,8 @@ export default function App() {
   );
 
   return (
-    <div className="relative h-[100dvh] w-full bg-[#0b1120] overflow-hidden">
-      {/* FULL-BLEED MAP + NATURAL ORGANIC MIST */}
+    <div className="relative h-[100dvh] w-full bg-[#070b14] overflow-hidden">
+      {/* 60FPS MAPLIBRE 3D VECTOR MAP + LIVING DRIFTING CLOUD MIST */}
       <FogMap
         position={position}
         cells={data.cells}
@@ -613,6 +632,8 @@ export default function App() {
         flights={data.flights}
         unlockedLandmarks={data.unlockedLandmarks}
         photoPins={data.photoPins}
+        mistThemeId={data.mistThemeId || 'midnight'}
+        is3D={is3D}
         walkMode={!gpsActive}
         followUser={followUser}
         onMapTapWalk={handleMapTapWalk}
@@ -624,7 +645,7 @@ export default function App() {
       <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[500]">
         <button
           onClick={() => {
-            setMenuTab('dex');
+            setMenuTab('missions');
             setActiveSheet('menu');
           }}
           className="flex items-center gap-2 px-4 py-2 rounded-full bg-slate-950/75 backdrop-blur-xl border border-white/15 shadow-lg active:scale-95 transition"
@@ -643,21 +664,34 @@ export default function App() {
         </div>
       )}
 
-      {/* SINGLE RIGHT-SIDE RECENTER / FIND-ME BUTTON */}
-      <button
-        onClick={() => {
-          setFollowUser(true);
-          if (!gpsActive) {
-            toggleRealGps();
-          } else {
-            mapRef.current?.setView([position.lat, position.lng], 15, { animate: true });
-          }
-        }}
-        className="fixed right-4 bottom-24 w-11 h-11 rounded-full bg-slate-950/80 backdrop-blur-xl border border-white/15 text-white flex items-center justify-center shadow-lg active:scale-90 z-[500]"
-        title="내 위치로"
-      >
-        <LocateFixed className="w-5 h-5" />
-      </button>
+      {/* RIGHT-SIDE COMPACT CONTROLS: 3D Tilt + Recenter */}
+      <div className="fixed right-4 bottom-24 flex flex-col gap-2 z-[500]">
+        <button
+          onClick={() => setIs3D((v) => !v)}
+          className={`w-11 h-11 rounded-full backdrop-blur-xl border text-xs font-black flex items-center justify-center shadow-lg active:scale-90 transition ${
+            is3D
+              ? 'bg-white text-slate-950 border-white'
+              : 'bg-slate-950/80 text-white border-white/15'
+          }`}
+          title="3D 건물 뷰 전환"
+        >
+          {is3D ? '3D' : '2D'}
+        </button>
+        <button
+          onClick={() => {
+            setFollowUser(true);
+            if (!gpsActive) {
+              toggleRealGps();
+            } else {
+              mapRef.current?.flyTo({ center: [position.lng, position.lat], zoom: 15.5, duration: 700 });
+            }
+          }}
+          className="w-11 h-11 rounded-full bg-slate-950/80 backdrop-blur-xl border border-white/15 text-white flex items-center justify-center shadow-lg active:scale-90"
+          title="내 위치로"
+        >
+          <LocateFixed className="w-5 h-5" />
+        </button>
+      </div>
 
       {/* CLEAN 3-TAB FLOATING BAR */}
       <nav className="fixed bottom-5 left-1/2 -translate-x-1/2 w-[calc(100%-32px)] max-w-[350px] z-[500]">
@@ -685,12 +719,12 @@ export default function App() {
             className="py-2.5 rounded-full text-xs font-bold text-slate-200 hover:bg-white/10 flex items-center justify-center gap-1.5 transition active:scale-95"
           >
             <Award className="w-4 h-4" />
-            <span>도감 · 앨범</span>
+            <span>미션 · 앨범</span>
           </button>
         </div>
       </nav>
 
-      {/* UNIFIED SHEET: 도감 | 내 사진 앨범 | 과거 가져오기 | 계정 */}
+      {/* UNIFIED SHEET: 미션·도감·테마 | 앨범 | 가져오기 | 계정 */}
       {activeSheet === 'menu' && (
         <div
           className="fixed inset-0 z-[700] bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
@@ -706,7 +740,7 @@ export default function App() {
               <div>
                 <h2 className="text-lg font-extrabold text-white">미스트맵 (MISTMAP)</h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  {areaLabel} · {stats.distanceKm.toFixed(1)}km · 도감 {unlockedCount}/{LANDMARKS.length}
+                  {areaLabel} · 미션 {completedMissionCount}/{missions.length} · 도감 {unlockedCount}/{LANDMARKS.length}
                 </p>
               </div>
               <button onClick={() => setActiveSheet(null)} className="p-1.5 text-slate-400">
@@ -715,9 +749,9 @@ export default function App() {
             </div>
 
             {/* 4-Section Switcher */}
-            <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-white/5 mb-4">
+            <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-white/5 mb-3">
               {[
-                { id: 'dex', label: '도감' },
+                { id: 'missions', label: '미션·도감' },
                 { id: 'photos', label: `앨범 ${photoPinsSorted.length}` },
                 { id: 'import', label: '가져오기' },
                 { id: 'account', label: user ? '계정' : '로그인' },
@@ -734,49 +768,146 @@ export default function App() {
               ))}
             </div>
 
-            {/* TAB 1: REAL-WORLD LANDMARK DEX */}
-            {menuTab === 'dex' && (
+            {/* TAB 1: CREATIVE MISSIONS + DEX + MIST THEMES */}
+            {menuTab === 'missions' && (
               <>
                 <div className="grid grid-cols-3 gap-1.5 mb-3">
-                  {LANDMARK_CATEGORIES.map((c) => (
+                  {[
+                    { id: 'challenges', label: `색다른 미션` },
+                    { id: 'dex', label: `현실 도감` },
+                    { id: 'themes', label: `안개 테마` },
+                  ].map((s) => (
                     <button
-                      key={c.id}
-                      onClick={() => setDexTab(c.id)}
+                      key={s.id}
+                      onClick={() => setMissionSubTab(s.id)}
                       className={`py-1.5 rounded-xl text-[11px] font-bold transition ${
-                        dexTab === c.id ? 'bg-emerald-400 text-slate-950' : 'bg-white/5 text-slate-300'
+                        missionSubTab === s.id ? 'bg-cyan-400 text-slate-950' : 'bg-white/5 text-slate-300'
                       }`}
                     >
-                      {c.name}
+                      {s.label}
                     </button>
                   ))}
                 </div>
-                <div className="overflow-y-auto grid grid-cols-2 gap-2 pr-0.5 flex-1">
-                  {LANDMARKS.filter((l) => l.cat === dexTab).map((lm) => {
-                    const isUnlocked = (data.unlockedLandmarks || []).includes(lm.id);
-                    return (
-                      <button
-                        key={lm.id}
-                        onClick={() => {
-                          setActiveSheet(null);
-                          setFollowUser(false);
-                          mapRef.current?.flyTo([lm.lat, lm.lng], 15, { duration: 1.0 });
-                        }}
-                        className={`text-left p-3 rounded-2xl border transition active:scale-97 ${
-                          isUnlocked
-                            ? 'bg-emerald-500/12 border-emerald-400/40'
-                            : 'bg-white/[0.03] border-white/8'
+
+                {missionSubTab === 'challenges' && (
+                  <div className="overflow-y-auto space-y-2 pr-0.5 flex-1">
+                    {missions.map((m) => (
+                      <div
+                        key={m.id}
+                        className={`p-3.5 rounded-2xl border ${
+                          m.done
+                            ? 'bg-emerald-500/12 border-emerald-400/45'
+                            : 'bg-white/[0.03] border-white/10'
                         }`}
                       >
                         <div className="flex items-center justify-between mb-1">
-                          <span className={`text-xl ${isUnlocked ? '' : 'grayscale opacity-35'}`}>{lm.emoji}</span>
-                          {isUnlocked && <span className="text-[10px] font-bold text-emerald-300">방문함</span>}
+                          <div className="flex items-center gap-2">
+                            <span className="text-lg">{m.emoji}</span>
+                            <span className="text-xs font-extrabold text-white">{m.title}</span>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              m.done
+                                ? 'bg-emerald-400 text-slate-950'
+                                : 'bg-white/10 text-slate-300'
+                            }`}
+                          >
+                            {m.progressText}
+                          </span>
                         </div>
-                        <div className="text-xs font-bold text-white truncate">{lm.name}</div>
-                        <div className="text-[10px] text-slate-400 mt-0.5">{lm.region}</div>
-                      </button>
-                    );
-                  })}
-                </div>
+                        <p className="text-[11px] text-slate-400 leading-relaxed">{m.desc}</p>
+                        <div className="text-[10px] font-bold text-cyan-300 mt-1.5">
+                          보상 · {m.reward}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {missionSubTab === 'dex' && (
+                  <>
+                    <div className="grid grid-cols-3 gap-1.5 mb-2.5">
+                      {LANDMARK_CATEGORIES.map((c) => (
+                        <button
+                          key={c.id}
+                          onClick={() => setDexTab(c.id)}
+                          className={`py-1.5 rounded-lg text-[10px] font-bold transition ${
+                            dexTab === c.id ? 'bg-emerald-400 text-slate-950' : 'bg-white/5 text-slate-300'
+                          }`}
+                        >
+                          {c.name}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="overflow-y-auto grid grid-cols-2 gap-2 pr-0.5 flex-1">
+                      {LANDMARKS.filter((l) => l.cat === dexTab).map((lm) => {
+                        const isUnlocked = (data.unlockedLandmarks || []).includes(lm.id);
+                        return (
+                          <button
+                            key={lm.id}
+                            onClick={() => {
+                              setActiveSheet(null);
+                              setFollowUser(false);
+                              mapRef.current?.flyTo({ center: [lm.lng, lm.lat], zoom: 15.5, duration: 900 });
+                            }}
+                            className={`text-left p-3 rounded-2xl border transition active:scale-97 ${
+                              isUnlocked
+                                ? 'bg-emerald-500/12 border-emerald-400/40'
+                                : 'bg-white/[0.03] border-white/8'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between mb-1">
+                              <span className={`text-xl ${isUnlocked ? '' : 'grayscale opacity-35'}`}>{lm.emoji}</span>
+                              {isUnlocked && <span className="text-[10px] font-bold text-emerald-300">방문함</span>}
+                            </div>
+                            <div className="text-xs font-bold text-white truncate">{lm.name}</div>
+                            <div className="text-[10px] text-slate-400 mt-0.5">{lm.region}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+
+                {missionSubTab === 'themes' && (
+                  <div className="overflow-y-auto space-y-2.5 flex-1">
+                    <p className="text-[11px] text-slate-400">
+                      색다른 미션을 달성할수록 새로운 감성의 안개 테마가 해금됩니다.
+                    </p>
+                    {MIST_THEME_LIST.map((theme) => {
+                      const unlocked = completedMissionCount >= theme.reqMissions;
+                      const active = (data.mistThemeId || 'midnight') === theme.id;
+                      return (
+                        <button
+                          key={theme.id}
+                          onClick={() => selectMistTheme(theme)}
+                          className={`w-full text-left p-3.5 rounded-2xl border flex items-center gap-3 transition active:scale-98 ${
+                            active
+                              ? 'border-white bg-white/10'
+                              : unlocked
+                              ? 'border-white/12 bg-white/[0.04]'
+                              : 'border-white/5 bg-white/[0.02] opacity-60'
+                          }`}
+                        >
+                          <div
+                            className={`w-10 h-10 rounded-xl bg-gradient-to-br ${theme.swatch} border border-white/20 shrink-0 flex items-center justify-center`}
+                          >
+                            <Palette className="w-4 h-4 text-white/90" />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-extrabold text-white">{theme.name}</span>
+                              <span className="text-[10px] font-bold text-cyan-300">
+                                {active ? '적용 중' : unlocked ? '사용 가능' : `미션 ${theme.reqMissions}개 필요`}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-400 mt-0.5">{theme.desc}</div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </>
             )}
 
@@ -816,7 +947,7 @@ export default function App() {
                         onClick={() => {
                           setActiveSheet(null);
                           setFollowUser(false);
-                          mapRef.current?.flyTo([pin.lat, pin.lng], 15, { duration: 1.0 });
+                          mapRef.current?.flyTo({ center: [pin.lng, pin.lat], zoom: 15.5, duration: 900 });
                           setTimeout(() => openPinViewer(pin), 350);
                         }}
                         className="text-left rounded-2xl overflow-hidden bg-white/[0.04] border border-white/10 active:scale-97 transition"
@@ -840,7 +971,7 @@ export default function App() {
               </div>
             )}
 
-            {/* TAB 3: PAST RECORD IMPORT (WITH DATE FILTER!) */}
+            {/* TAB 3: PAST RECORD IMPORT */}
             {menuTab === 'import' && (
               <div className="space-y-3 overflow-y-auto">
                 <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5">
@@ -850,10 +981,7 @@ export default function App() {
                       특정 날짜 이후 기록만 걷기
                     </label>
                     {sinceDate && (
-                      <button
-                        onClick={() => setSinceDate('')}
-                        className="text-[11px] font-semibold text-cyan-300"
-                      >
+                      <button onClick={() => setSinceDate('')} className="text-[11px] font-semibold text-cyan-300">
                         전체 기간으로
                       </button>
                     )}
@@ -933,7 +1061,7 @@ export default function App() {
               </div>
             )}
 
-            {/* TAB 4: KAKAO & GOOGLE LOGIN + CLOUD SYNC */}
+            {/* TAB 4: ACCOUNT */}
             {menuTab === 'account' && (
               <div className="space-y-3">
                 <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-4">
@@ -1054,7 +1182,7 @@ export default function App() {
         </div>
       )}
 
-      {/* PHOTO PIN CREATE MODAL (with EXIF location auto-detection!) */}
+      {/* PHOTO PIN CREATE MODAL */}
       {showPhotoCreate && (
         <div
           className="fixed inset-0 z-[700] bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
@@ -1143,10 +1271,7 @@ export default function App() {
                     autoFocus
                     className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 text-sm font-semibold text-slate-900"
                   />
-                  <button
-                    onClick={handleUpdatePinMemo}
-                    className="p-2 rounded-lg bg-slate-900 text-white"
-                  >
+                  <button onClick={handleUpdatePinMemo} className="p-2 rounded-lg bg-slate-900 text-white">
                     <Check className="w-4 h-4" />
                   </button>
                 </div>

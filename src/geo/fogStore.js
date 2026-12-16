@@ -64,10 +64,12 @@ export function loadFogData() {
     if (!raw) {
       return {
         cells: [],
-        paths: [], // Array of polylines: [ [ {lat, lng, mode}, ... ], ... ]
-        flights: [], // Array of { id, from, to, km }
-        unlockedLandmarks: [], // Array of landmark ids
-        photoPins: [], // Array of { id, lat, lng, dataUrl, memo, placeName, date }
+        paths: [],
+        flights: [],
+        unlockedLandmarks: [],
+        photoPins: [],
+        visitedHours: [],
+        mistThemeId: 'midnight',
         distanceM: 0,
         flightKm: 0,
         points: 0,
@@ -81,6 +83,8 @@ export function loadFogData() {
       flights: Array.isArray(p.flights) ? p.flights : [],
       unlockedLandmarks: Array.isArray(p.unlockedLandmarks) ? p.unlockedLandmarks : [],
       photoPins: Array.isArray(p.photoPins) ? p.photoPins : [],
+      visitedHours: Array.isArray(p.visitedHours) ? p.visitedHours : [],
+      mistThemeId: p.mistThemeId || 'midnight',
       distanceM: Number(p.distanceM) || 0,
       flightKm: Number(p.flightKm) || 0,
       points: Number(p.points) || 0,
@@ -93,6 +97,8 @@ export function loadFogData() {
       flights: [],
       unlockedLandmarks: [],
       photoPins: [],
+      visitedHours: [],
+      mistThemeId: 'midnight',
       distanceM: 0,
       flightKm: 0,
       points: 0,
