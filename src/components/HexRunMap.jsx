@@ -1,37 +1,72 @@
 import React, { useEffect, useRef } from 'react';
 import { Map as MapLibreMap, Marker } from 'maplibre-gl';
-import { polygonsToGeoJson } from '../geo/polygonTurf';
+import { formatArea, MY_TERRITORY_COLOR, polygonsToGeoJson } from '../geo/polygonTurf';
 
-const RELIABLE_OSM_STYLE = {
+// High-DPI (@2x Retina) CartoDB Dark Matter & Voyager tiles — crisp, zero API key, 60fps smooth
+const RETINA_DUAL_STYLE = {
   version: 8,
   sources: {
-    osm: {
+    'carto-dark': {
       type: 'raster',
-      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+      tiles: [
+        'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+        'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+        'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+      ],
       tileSize: 256,
+      maxzoom: 19,
+    },
+    'carto-light': {
+      type: 'raster',
+      tiles: [
+        'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png',
+        'https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png',
+        'https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png',
+      ],
+      tileSize: 256,
+      maxzoom: 19,
     },
   },
   layers: [
     {
-      id: 'osm-tiles',
+      id: 'bg-fill',
+      type: 'background',
+      paint: { 'background-color': '#090d16' },
+    },
+    {
+      id: 'layer-dark',
       type: 'raster',
-      source: 'osm',
-      minzoom: 0,
-      maxzoom: 19,
+      source: 'carto-dark',
+      paint: { 'raster-opacity': 1, 'raster-fade-duration': 150 },
+    },
+    {
+      id: 'layer-light',
+      type: 'raster',
+      source: 'carto-light',
+      paint: { 'raster-opacity': 0, 'raster-fade-duration': 150 },
     },
   ],
 };
 
-function applyMapTheme(map, darkMap) {
-  if (!map || !map.getLayer('osm-tiles')) return;
-  if (darkMap) {
-    map.setPaintProperty('osm-tiles', 'raster-saturation', -0.68);
-    map.setPaintProperty('osm-tiles', 'raster-brightness-max', 0.4);
-    map.setPaintProperty('osm-tiles', 'raster-contrast', 0.28);
-  } else {
-    map.setPaintProperty('osm-tiles', 'raster-saturation', 0);
-    map.setPaintProperty('osm-tiles', 'raster-brightness-max', 1);
-    map.setPaintProperty('osm-tiles', 'raster-contrast', 0);
+function getPolygonCenter(geometry) {
+  try {
+    const ring =
+      geometry.type === 'Polygon'
+        ? geometry.coordinates[0]
+        : geometry.type === 'MultiPolygon'
+        ? geometry.coordinates[0][0]
+        : null;
+    if (!ring || ring.length < 3) return null;
+    let sumLng = 0;
+    let sumLat = 0;
+    const len = ring.length - 1;
+    for (let i = 0; i < len; i++) {
+      sumLng += ring[i][0];
+      sumLat += ring[i][1];
+    }
+    return [sumLng / len, sumLat / len];
+  } catch {
+    return null;
   }
 }
 
@@ -46,6 +81,7 @@ export default function HexRunMap({
   darkMap = true,
   simMode,
   followUser,
+  onUserDrag,
   onMapTapSim,
   onTerritoryClick,
   mapRefOut,
@@ -55,12 +91,16 @@ export default function HexRunMap({
   const userMarkerRef = useRef(null);
   const startMarkerRef = useRef(null);
   const rivalMarkersRef = useRef([]);
+  const labelMarkersRef = useRef([]);
   const loadedRef = useRef(false);
+  const lastCameraPosRef = useRef(null);
+
   const propsRef = useRef({
     simMode,
     isRunning,
     onMapTapSim,
     onTerritoryClick,
+    onUserDrag,
     territories,
     myOwnerId,
     runPath,
@@ -73,6 +113,7 @@ export default function HexRunMap({
     isRunning,
     onMapTapSim,
     onTerritoryClick,
+    onUserDrag,
     territories,
     myOwnerId,
     runPath,
@@ -125,21 +166,40 @@ export default function HexRunMap({
 
     const map = new MapLibreMap({
       container: containerRef.current,
-      style: RELIABLE_OSM_STYLE,
+      style: RETINA_DUAL_STYLE,
       center: [position.lng, position.lat],
       zoom: 15.2,
       pitch: 0,
       bearing: 0,
-      minZoom: 10,
+      minZoom: 10.5,
       maxZoom: 18.5,
+      touchPitch: false,
+      dragRotate: false,
+      dragPan: {
+        linearity: 0.18,
+        maxSpeed: 1800,
+        deceleration: 2100,
+      },
+      renderWorldCopies: false,
+      fadeDuration: 120,
       attributionControl: false,
+    });
+
+    // Instantly pause GPS auto-follow when user drags/pans so the map NEVER fights your finger
+    map.on('dragstart', () => {
+      propsRef.current.onUserDrag?.();
     });
 
     map.on('load', () => {
       loadedRef.current = true;
-      applyMapTheme(map, propsRef.current.darkMap);
 
-      // 1. Organic Polygon Territories
+      // Apply initial theme cleanly
+      const isDark = propsRef.current.darkMap;
+      map.setPaintProperty('layer-dark', 'raster-opacity', isDark ? 1 : 0);
+      map.setPaintProperty('layer-light', 'raster-opacity', isDark ? 0 : 1);
+      map.setPaintProperty('bg-fill', 'background-color', isDark ? '#090d16' : '#e8ecf2');
+
+      // 1. Organic Polygon Territories with Double-Layer Neon Glow
       map.addSource('poly-territories', {
         type: 'geojson',
         data: polygonsToGeoJson(propsRef.current.territories, propsRef.current.myOwnerId),
@@ -154,9 +214,27 @@ export default function HexRunMap({
           'fill-opacity': [
             'case',
             ['==', ['get', 'isMine'], 1],
-            0.44,
-            0.34,
+            0.36,
+            0.26,
           ],
+        },
+      });
+
+      map.addLayer({
+        id: 'poly-territories-glow',
+        type: 'line',
+        source: 'poly-territories',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: {
+          'line-color': ['get', 'color'],
+          'line-width': [
+            'case',
+            ['==', ['get', 'isMine'], 1],
+            9,
+            6,
+          ],
+          'line-opacity': 0.22,
+          'line-blur': 4,
         },
       });
 
@@ -170,10 +248,10 @@ export default function HexRunMap({
           'line-width': [
             'case',
             ['==', ['get', 'isMine'], 1],
-            3.2,
-            2.4,
+            2.6,
+            2,
           ],
-          'line-opacity': 0.96,
+          'line-opacity': 0.95,
         },
       });
 
@@ -188,8 +266,8 @@ export default function HexRunMap({
         type: 'fill',
         source: 'live-preview',
         paint: {
-          'fill-color': '#34d399',
-          'fill-opacity': 0.24,
+          'fill-color': '#10b981',
+          'fill-opacity': 0.22,
         },
       });
 
@@ -199,7 +277,7 @@ export default function HexRunMap({
         source: 'live-preview',
         paint: {
           'line-color': '#6ee7b7',
-          'line-width': 2.5,
+          'line-width': 2.2,
           'line-dasharray': [3, 2],
           'line-opacity': 0.95,
         },
@@ -217,9 +295,10 @@ export default function HexRunMap({
         source: 'run-trail',
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': '#22d3ee',
-          'line-width': 11,
-          'line-opacity': 0.35,
+          'line-color': '#34d399',
+          'line-width': 12,
+          'line-opacity': 0.3,
+          'line-blur': 3,
         },
       });
 
@@ -230,12 +309,12 @@ export default function HexRunMap({
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': '#ffffff',
-          'line-width': 4,
+          'line-width': 3.5,
           'line-opacity': 0.98,
         },
       });
 
-      // Tap any polygon territory to inspect owner & exact m² area
+      // Tap polygon territory to inspect
       map.on('click', 'poly-territories-fill', (e) => {
         const { simMode: s, isRunning: r, onTerritoryClick: cb, territories: curTerr } = propsRef.current;
         if (s && r) return;
@@ -257,11 +336,12 @@ export default function HexRunMap({
       }
     });
 
+    // Premium minimalist GPS pulse dot
     const runnerEl = document.createElement('div');
     runnerEl.innerHTML = `
-      <div style="position:relative;width:30px;height:30px;display:flex;align-items:center;justify-content:center;">
-        <div style="position:absolute;inset:0;border-radius:9999px;background:rgba(52,211,153,0.35);animation:ping 1.6s cubic-bezier(0,0,0.2,1) infinite;"></div>
-        <div style="width:16px;height:16px;border-radius:9999px;background:#10b981;border:3px solid #ffffff;box-shadow:0 0 16px rgba(16,185,129,0.95);"></div>
+      <div style="position:relative;width:32px;height:32px;display:flex;align-items:center;justify-content:center;pointer-events:none;">
+        <div style="position:absolute;inset:2px;border-radius:9999px;background:rgba(16,185,129,0.28);animation:ping 2s cubic-bezier(0,0,0.2,1) infinite;"></div>
+        <div style="width:15px;height:15px;border-radius:9999px;background:#10b981;border:2.5px solid #ffffff;box-shadow:0 2px 12px rgba(16,185,129,0.85);"></div>
       </div>
     `;
     userMarkerRef.current = new Marker({ element: runnerEl })
@@ -275,7 +355,7 @@ export default function HexRunMap({
       userMarkerRef.current?.remove();
       startMarkerRef.current?.remove();
       rivalMarkersRef.current.forEach((m) => m.remove());
-      rivalMarkersRef.current = [];
+      labelMarkersRef.current.forEach((m) => m.remove());
       map.remove();
       mapRef.current = null;
       loadedRef.current = false;
@@ -284,6 +364,34 @@ export default function HexRunMap({
 
   useEffect(() => {
     syncGeoJson();
+
+    // Render subtle, non-blocking centroid owner pills on significant territories
+    const map = mapRef.current;
+    if (!map) return;
+
+    labelMarkersRef.current.forEach((m) => m.remove());
+    labelMarkersRef.current = [];
+
+    (territories || [])
+      .filter((t) => (t.areaM2 || 0) >= 1200)
+      .slice(0, 16)
+      .forEach((t) => {
+        const center = getPolygonCenter(t.geometry);
+        if (!center) return;
+        const isMine = t.ownerId === myOwnerId;
+        const accent = isMine ? MY_TERRITORY_COLOR : t.color || '#f43f5e';
+        const el = document.createElement('div');
+        el.style.pointerEvents = 'none';
+        el.innerHTML = `
+          <div style="display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:9999px;background:rgba(9,13,22,0.78);backdrop-filter:blur(8px);border:1px solid ${accent}66;box-shadow:0 4px 12px rgba(0,0,0,0.35);white-space:nowrap;">
+            <span style="width:6px;height:6px;border-radius:9999px;background:${accent};"></span>
+            <span style="font-size:10px;font-weight:700;color:#f8fafc;letter-spacing:-0.02em;">${isMine ? '내 영토' : t.ownerName}</span>
+            <span style="font-size:9px;font-weight:600;color:#94a3b8;">${formatArea(t.areaM2)}</span>
+          </div>
+        `;
+        const marker = new Marker({ element: el }).setLngLat(center).addTo(map);
+        labelMarkersRef.current.push(marker);
+      });
   }, [territories, myOwnerId, runPath, livePreviewGeom]);
 
   useEffect(() => {
@@ -295,12 +403,13 @@ export default function HexRunMap({
 
     (liveRunners || []).forEach((r) => {
       const el = document.createElement('div');
+      el.style.pointerEvents = 'none';
       el.innerHTML = `
         <div style="display:flex;flex-direction:column;align-items:center;">
-          <div style="padding:2px 6px;border-radius:9999px;background:rgba(244,63,94,0.95);color:#fff;font-size:9px;font-weight:800;white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,0.45);margin-bottom:2px;">
-            🏃 ${r.name}
+          <div style="padding:2px 7px;border-radius:9999px;background:rgba(15,23,42,0.92);border:1px solid rgba(244,63,94,0.6);color:#fda4af;font-size:9px;font-weight:700;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,0.45);margin-bottom:3px;">
+            ${r.name}
           </div>
-          <div style="width:12px;height:12px;border-radius:9999px;background:#f43f5e;border:2px solid #ffffff;box-shadow:0 0 10px rgba(244,63,94,0.9);"></div>
+          <div style="width:11px;height:11px;border-radius:9999px;background:#f43f5e;border:2px solid #ffffff;box-shadow:0 0 12px rgba(244,63,94,0.9);"></div>
         </div>
       `;
       const marker = new Marker({ element: el, anchor: 'bottom' })
@@ -318,9 +427,10 @@ export default function HexRunMap({
       const startPt = runPath[0];
       if (!startMarkerRef.current) {
         const el = document.createElement('div');
+        el.style.pointerEvents = 'none';
         el.innerHTML = `
-          <div style="padding:3px 8px;border-radius:9999px;background:#0f172a;color:#34d399;border:1.5px solid #34d399;font-size:10px;font-weight:900;box-shadow:0 4px 12px rgba(0,0,0,0.5);white-space:nowrap;">
-            🏁 출발지
+          <div style="padding:3px 9px;border-radius:9999px;background:#090d16;color:#34d399;border:1px solid rgba(52,211,153,0.65);font-size:10px;font-weight:800;letter-spacing:-0.02em;box-shadow:0 4px 14px rgba(0,0,0,0.5);white-space:nowrap;">
+            START
           </div>
         `;
         startMarkerRef.current = new Marker({ element: el, anchor: 'bottom' })
@@ -335,19 +445,35 @@ export default function HexRunMap({
     }
   }, [isRunning, runPath?.length > 0 ? runPath[0]?.lat : null]);
 
+  // Smooth, non-fighting camera follow
   useEffect(() => {
     if (userMarkerRef.current && position) {
       userMarkerRef.current.setLngLat([position.lng, position.lat]);
     }
     if (followUser && mapRef.current && position) {
-      mapRef.current.easeTo({ center: [position.lng, position.lat], duration: 350 });
+      const prev = lastCameraPosRef.current;
+      const movedEnough =
+        !prev ||
+        Math.abs(prev.lat - position.lat) > 0.00003 ||
+        Math.abs(prev.lng - position.lng) > 0.00003;
+      if (movedEnough) {
+        lastCameraPosRef.current = position;
+        mapRef.current.easeTo({
+          center: [position.lng, position.lat],
+          duration: 650,
+          easing: (t) => 1 - Math.pow(1 - t, 3),
+        });
+      }
     }
   }, [position, followUser]);
 
+  // Instant 0ms Dark / Light crossfade (zero reload)
   useEffect(() => {
-    if (mapRef.current && loadedRef.current) {
-      applyMapTheme(mapRef.current, darkMap);
-    }
+    const map = mapRef.current;
+    if (!map || !loadedRef.current) return;
+    map.setPaintProperty('layer-dark', 'raster-opacity', darkMap ? 1 : 0);
+    map.setPaintProperty('layer-light', 'raster-opacity', darkMap ? 0 : 1);
+    map.setPaintProperty('bg-fill', 'background-color', darkMap ? '#090d16' : '#e8ecf2');
   }, [darkMap]);
 
   return <div ref={containerRef} className="w-full h-full" />;

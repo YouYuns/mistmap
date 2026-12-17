@@ -2,6 +2,16 @@
 
 MISTMAP(미스트맵)의 버전별 주요 업데이트 및 트러블슈팅 이력입니다.
 
+## [v2.1] - 2026-12-17
+### Polished (60fps Retina Map Smoothness & Premium Athletic UI/UX)
+- **고해상도 레티나(@2x) 지도 타일 & 60fps 팬/줌 최적화 (`src/components/HexRunMap.jsx`)**:
+  - 일반 256px OSM 래스터 필터 대신 **CartoDB Dark Matter / Voyager `@2x` 레티나 타일** 듀얼 레이어 적용 (다크/라이트 0ms 크로스페이드 전환)
+  - `dragstart` 시 GPS 자동 추적 일시 해제(`onUserDrag`)로 지도를 손가락으로 움직일 때 튕김 현상 완전 제거, 부드러운 관성 스크롤(`deceleration: 2100`) 및 3차 이징 카메라 이동 적용
+  - 영토 폴리곤 이중 네온 글로우 테두리 + 영토 중앙 소유자/면적 미니 배지 렌더링
+- **프리미엄 애슬레틱 UI/UX 전면 리디자인 (`src/App.jsx`, `index.html`)**:
+  - Pretendard Variable 공식 웹폰트 적용, 과도한 이모지 제거 및 Lucide 아이콘·옵시디언 글래스(`backdrop-blur-2xl`)·헤어라인 보더 시스템 통일
+  - 네이티브 바텀 시트 그랩 핸들, 미니멀 세그먼트 목표 선택(`3K/5K/10K`), 대형 `tabular-nums` 러닝 텔레메트리 HUD 구축
+
 ## [v2.0] - 2026-12-17
 ### Major Upgrade (Polygon Turf War + Weekly 20-Runner League)
 - **도형(폴리곤) 땅따먹기 엔진 (`src/geo/polygonTurf.js`)**:
