@@ -34,7 +34,7 @@ export function downloadRunShareCard(summary, totalMyAreaM2, myRank = 1) {
   // Brand header
   ctx.fillStyle = '#6C5CE7';
   ctx.font = '800 24px Pretendard, sans-serif';
-  ctx.fillText('MISTMAP · RUNNING TURF', 56, 86);
+  ctx.fillText('LOOPRUN · RUNNING TURF', 56, 86);
 
   ctx.fillStyle = '#6B7684';
   ctx.font = '600 22px Pretendard, sans-serif';
@@ -76,10 +76,10 @@ export function downloadRunShareCard(summary, totalMyAreaM2, myRank = 1) {
   // Footer
   ctx.fillStyle = '#8B95A1';
   ctx.font = '600 20px Pretendard, sans-serif';
-  ctx.fillText('mistmap.vercel.app  ·  러닝으로 내 동네를 그려보세요', 56, 840);
+  ctx.fillText('루프런 (LOOPRUN)  ·  러닝으로 내 동네를 그려보세요', 56, 840);
 
   const link = document.createElement('a');
-  link.download = `mistmap-turf-${summary.date}.png`;
+  link.download = `looprun-turf-${summary.date}.png`;
   link.href = c.toDataURL('image/png');
   link.click();
 }

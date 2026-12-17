@@ -1,4 +1,4 @@
-# MISTMAP (미스트맵) — GPS 러닝 도형 땅따먹기 × 주간 리그 앱
+# 루프런 (LOOPRUN) — GPS 러닝 도형 땅따먹기 × 주간 리그 앱
 
 > **뛰어서 그린 도형이 곧 내 영토! 실시간 영토 잘라먹기 & 동네 20인 주간 리그 러닝 앱**  
 > **Live Web**: https://mistmap.vercel.app  

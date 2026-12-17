@@ -1,6 +1,6 @@
 {
   "appId": "com.youyuns.mistmap",
-  "appName": "MISTMAP",
+  "appName": "루프런",
   "webDir": "dist",
   "server": {
     "androidScheme": "https"

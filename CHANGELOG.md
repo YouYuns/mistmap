@@ -1,6 +1,14 @@
 # Changelog
 
-MISTMAP(미스트맵)의 버전별 주요 업데이트 및 트러블슈팅 이력입니다.
+루프런(LOOPRUN)의 버전별 주요 업데이트 및 트러블슈팅 이력입니다.
+
+## [v2.3] - 2026-12-17
+### Rebranded (루프런 · LOOPRUN 네이밍 & 전용 러닝 앱 아이콘 적용)
+- **브랜드 리네이밍 (`MISTMAP → 루프런 / LOOPRUN`)**:
+  - 안드로이드 홈 화면 표시 이름(`android/app/src/main/res/values/strings.xml`, `capacitor.config.json`), 웹 타이틀(`index.html`), PWA 매니페스트(`public/manifest.json`), 공유용 인증 카드(`src/geo/shareCard.js`), 문서(`README.md`) 전체를 **루프런(LOOPRUN)**으로 통일
+- **전용 러닝 앱 아이콘 제작 & 전 해상도 자동 적용**:
+  - 화이트 & 시그니처 바이올렛(`#6C5CE7`) 러너 실루엣 + 도형 루프 미니멀 앱 아이콘 제작
+  - 안드로이드 `mipmap-mdpi ~ xxxhdpi` (`ic_launcher`, `ic_launcher_round`, `ic_launcher_foreground`, `#FFFFFF` adaptive background) 및 웹/PWA 파비콘(`icon-192.png`, `icon-512.png`) 전 해상도 반영
 
 ## [v2.2] - 2026-12-17
 ### Fixed & Redesigned (Polygon Rendering Bug Fix + WillU Clean Bright UI/UX)
