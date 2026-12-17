@@ -8,6 +8,7 @@ on:
       - 'src/**'
       - 'android/**'
       - 'capacitor.config.json'
+      - '.github/workflows/build-android.yml'
 
 jobs:
   build-apk:
@@ -32,15 +33,20 @@ jobs:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: |
-          npm ci
+          npm install
           npm run build
           npx cap sync android
+
+      - name: Accept Android SDK licenses
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
 
       - name: Build Android Debug APK
         working-directory: android
         run: |
+          sed -i 's/\r$//' gradlew
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
 
       - name: Upload mistmap-debug.apk artifact
         uses: actions/upload-artifact@v4
