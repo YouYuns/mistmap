@@ -2,6 +2,16 @@
 
 MISTMAP(미스트맵)의 버전별 주요 업데이트 및 트러블슈팅 이력입니다.
 
+## [v2.2] - 2026-12-17
+### Fixed & Redesigned (Polygon Rendering Bug Fix + WillU Clean Bright UI/UX)
+- **영토 & 러닝 도형 미표시 치명적 버그 수정 (`src/components/HexRunMap.jsx`)**:
+  - 기존 `map.on('load')`는 숨겨진 타일 소스까지 모든 네트워크 타일이 끝나야 발화해 모바일/일부 환경에서 GeoJSON 영토·도형 미리보기·러닝 궤적 레이어가 추가되지 않는 문제가 있었음.
+  - `poly-territories`, `live-preview`, `run-trail` 소스 및 레이어를 **초기 MapLibre 스타일 JSON에 프레임 0부터 내장**하고 `style.load`에서 즉시 동기화하도록 수정해 접속 즉시 영토와 도형이 100% 렌더링됨.
+  - 주변 라이벌 영토 배치 거리를 사용자 주변 `120~260m`로 좁혀 초기 화면에서 바로 보이고, 작은 테스트 루프(`>= 30m²`)도 실시간 도형 미리보기 및 확정이 되도록 임계치 조정.
+- **윌유(WillU) 감성 밝고 정돈된 화이트 & 바이올렛 UI/UX 전면 리디자인 (`src/App.jsx`, `src/geo/shareCard.js`)**:
+  - 어두운 네온 초록 톤을 완전히 제거하고, **밝은 레티나 라이트 지도(기본) + 퓨어 화이트 플로팅 카드 + 시그니처 바이올렛(`#6C5CE7`) & 코랄(`#FF6B81`) 포인트 + 딥 차콜(`#191F28`) 타이포그래피**로 전면 재설계.
+  - 실내 테스트 모드 ON 시 상단에 원탭 해제(`X`) 배지를 표시해 클릭 이동 상태를 명확히 인지하도록 개선.
+
 ## [v2.1] - 2026-12-17
 ### Polished (60fps Retina Map Smoothness & Premium Athletic UI/UX)
 - **고해상도 레티나(@2x) 지도 타일 & 60fps 팬/줌 최적화 (`src/components/HexRunMap.jsx`)**:

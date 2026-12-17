@@ -10,9 +10,9 @@ import simplify from '@turf/simplify';
 import unkinkPolygon from '@turf/unkink-polygon';
 import { haversineMeters } from './fogStore';
 
-export const MY_TERRITORY_COLOR = '#10b981'; // Emerald
+export const MY_TERRITORY_COLOR = '#6C5CE7'; // WillU Signature Violet-Indigo
 export const LOOP_CLOSE_HINT_M = 130;
-export const MIN_RUN_CLAIM_M = 60;
+export const MIN_RUN_CLAIM_M = 30;
 const MIN_REMAINING_AREA_M2 = 45;
 
 export function formatArea(m2) {
@@ -108,7 +108,7 @@ export function buildPolygonFromRunPath(path) {
   const closedPoly = makeCleanPolygonFeature(coords);
   const closedArea = closedPoly ? computeGeoAreaM2(closedPoly.geometry) : 0;
 
-  if (closedPoly && closedArea >= 400) {
+  if (closedPoly && closedArea >= 80) {
     return {
       geometry: closedPoly.geometry,
       areaM2: closedArea,
@@ -143,7 +143,7 @@ export function previewPolygonFromRunPath(path) {
   const closedPoly = makeCleanPolygonFeature(coords);
   if (!closedPoly) return null;
   const areaM2 = computeGeoAreaM2(closedPoly.geometry);
-  if (areaM2 < 120) return null;
+  if (areaM2 < 30) return null;
   return {
     geometry: closedPoly.geometry,
     areaM2,

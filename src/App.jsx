@@ -69,7 +69,7 @@ import {
 } from './lib/supabase';
 
 const DEFAULT_POS = { lat: 37.5445, lng: 127.056 };
-const POLY_STORE_KEY = 'mistmap_poly_territories_v2';
+const POLY_STORE_KEY = 'mistmap_poly_territories_v3';
 const RUNS_KEY = 'mistmap_poly_runs_v2';
 const LOCAL_UID_KEY = 'hexrun_local_uid';
 
@@ -126,7 +126,7 @@ export default function App() {
   const [runHistory, setRunHistory] = useState(() => loadRunHistory());
   const [position, setPosition] = useState(DEFAULT_POS);
   const [placeName, setPlaceName] = useState('위치 확인 중');
-  const [darkMap, setDarkMap] = useState(true);
+  const [darkMap, setDarkMap] = useState(false); // Bright clean WillU default!
   const [followUser, setFollowUser] = useState(true);
   const [toast, setToast] = useState(null);
 
@@ -288,7 +288,7 @@ export default function App() {
     const guard = classifyRunSpeed(speedKmh);
     if (!guard.allowed) {
       if (guard.status === 'OVERSPEED') {
-        showToast(`${Math.round(speedKmh)}km/h 속도 초과 — 차량·자전거 자동 차단`);
+        showToast(`${Math.round(speedKmh)}km/h 속도 초과 — 차량·자전거 차단`);
       }
       return;
     }
@@ -307,7 +307,7 @@ export default function App() {
     if (!goalReachedRef.current && nextDist >= goalKm * 1000) {
       goalReachedRef.current = true;
       fogSound.chest();
-      showToast(`목표 거리 ${goalKm}km 달성`);
+      showToast(`오늘 목표 ${goalKm}km 달성`);
     }
 
     const nextPath = [...runPathRef.current, { lat, lng }];
@@ -349,12 +349,12 @@ export default function App() {
     setFollowUser(true);
 
     if (simMode) {
-      showToast('테스트 조깅 시작 — 지도를 3~4곳 탭해 도형을 그려보세요');
+      showToast('실내 테스트 시작 — 지도를 3~4곳 탭해 도형을 그려보세요');
       return;
     }
 
     if (!navigator.geolocation) {
-      showToast('GPS를 지원하지 않는 기기입니다 (설정에서 테스트 조깅 사용 가능)');
+      showToast('GPS를 지원하지 않는 기기입니다 (설정에서 테스트 모드 사용 가능)');
       return;
     }
 
@@ -373,7 +373,7 @@ export default function App() {
         setRunPath([{ lat: latitude, lng: longitude }]);
         reseedRivalsAtLocationIfNeeded(latitude, longitude);
         maybeUpdatePlaceName(latitude, longitude, true);
-        mapRef.current?.flyTo({ center: [longitude, latitude], zoom: 15.5, duration: 900 });
+        mapRef.current?.flyTo({ center: [longitude, latitude], zoom: 15.5, duration: 850 });
       } else {
         processRunStep(latitude, longitude, gpsSpeedKmh);
       }
@@ -497,7 +497,7 @@ export default function App() {
       tierName: currentTier.name,
     };
 
-    if (distM >= 40 || claimedAreaM2 > 0) {
+    if (distM >= 25 || claimedAreaM2 > 0) {
       setRunSummary(summary);
       setRunHistory((prev) => {
         const next = [summary, ...prev].slice(0, 30);
@@ -507,7 +507,7 @@ export default function App() {
         return next;
       });
     } else {
-      showToast('60m 이상 러닝해야 도형 영토가 생성됩니다');
+      showToast('30m 이상 러닝해야 도형 영토가 생성됩니다');
     }
   };
 
@@ -517,7 +517,7 @@ export default function App() {
 
     const start = lastFixRef.current;
     const dist = haversineMeters(start.lat, start.lng, targetLat, targetLng);
-    const steps = Math.max(4, Math.min(26, Math.ceil(dist / 22)));
+    const steps = Math.max(4, Math.min(24, Math.ceil(dist / 20)));
     let step = 0;
 
     simAnimRef.current = setInterval(() => {
@@ -530,7 +530,7 @@ export default function App() {
         clearInterval(simAnimRef.current);
         simAnimRef.current = null;
       }
-    }, 60);
+    }, 55);
   };
 
   const findMyLocationOnce = (silent = false) => {
@@ -539,7 +539,7 @@ export default function App() {
       if (!silent) showToast('위치 기능을 지원하지 않는 환경입니다');
       return;
     }
-    if (!silent) showToast('현재 위치를 탐색 중입니다');
+    if (!silent) showToast('현재 위치를 찾는 중입니다');
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const { latitude, longitude } = pos.coords;
@@ -597,7 +597,7 @@ export default function App() {
   const timeLeftLabel = getLeagueTimeLeftLabel();
 
   return (
-    <div className="relative h-[100dvh] w-full bg-[#06080f] overflow-hidden">
+    <div className="relative h-[100dvh] w-full bg-[#F2F4F7] overflow-hidden">
       {/* FULL-SCREEN RETINA 60FPS MAP */}
       <HexRunMap
         position={position}
@@ -616,70 +616,67 @@ export default function App() {
         mapRefOut={mapRef}
       />
 
-      {/* TOP SUBTLE VIGNETTE (improves glass readability without clutter) */}
-      <div className="pointer-events-none fixed inset-x-0 top-0 h-28 bg-gradient-to-b from-[#06080f]/75 via-[#06080f]/25 to-transparent z-[400]" />
-
-      {/* PREMIUM FLOATING HEADER */}
+      {/* CLEAN WILLU-STYLE FLOATING WHITE HEADER */}
       <header className="fixed top-4 left-4 right-4 max-w-[440px] mx-auto flex items-center justify-between gap-2.5 z-[500] pointer-events-none">
         <button
           onClick={() => setShowLeague(true)}
-          className="pointer-events-auto group flex items-center gap-3 px-3.5 py-2 rounded-2xl bg-[#0b0f19]/84 backdrop-blur-2xl border border-white/[0.09] shadow-[0_8px_30px_rgba(0,0,0,0.45)] active:scale-[0.98] transition min-w-0"
+          className="pointer-events-auto group flex items-center gap-3 px-3.5 py-2.5 rounded-[22px] bg-white/95 backdrop-blur-xl border border-[#191F28]/[0.06] shadow-[0_8px_28px_rgba(25,31,40,0.09)] active:scale-[0.98] transition min-w-0"
         >
-          <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/25 flex items-center justify-center shrink-0">
-            <Award className="w-4 h-4 text-emerald-400" />
+          <div className="w-9 h-9 rounded-2xl bg-[#F3F0FF] flex items-center justify-center shrink-0">
+            <Award className="w-4 h-4 text-[#6C5CE7]" />
           </div>
           <div className="text-left min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="text-[13px] font-bold text-white tabular-nums tracking-tight">
+              <span className="text-[14px] font-extrabold text-[#191F28] tabular-nums tracking-tight">
                 {formatArea(myAreaM2)}
               </span>
-              <span className="px-1.5 py-0.5 rounded-md bg-white/[0.08] text-[10px] font-semibold text-emerald-300 tabular-nums">
+              <span className="px-1.5 py-0.5 rounded-md bg-[#F3F0FF] text-[10px] font-bold text-[#6C5CE7] tabular-nums">
                 #{myRank}
               </span>
               {liveRunners.length > 0 && (
-                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-500/15 text-[10px] font-semibold text-rose-300">
-                  <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse" />
+                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#FFF0F3] text-[10px] font-bold text-[#FF4769]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#FF4769] animate-pulse" />
                   {liveRunners.length}
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-1 text-[11px] text-slate-400 font-medium truncate">
+            <div className="flex items-center gap-1 text-[11px] text-[#6B7684] font-medium truncate">
               <span>{currentTier.name}</span>
-              <span className="text-white/20">·</span>
-              <span className="truncate max-w-[110px]">{placeName}</span>
+              <span className="text-[#D1D6DB]">·</span>
+              <span className="truncate max-w-[105px]">{placeName}</span>
             </div>
           </div>
-          <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-slate-300 transition shrink-0" />
+          <ChevronRight className="w-4 h-4 text-[#B0B8C1] group-hover:text-[#6B7684] transition shrink-0" />
         </button>
 
-        <div className="pointer-events-auto flex items-center gap-1.5">
+        <div className="pointer-events-auto flex items-center gap-2">
           <button
             onClick={() => setDarkMap((v) => !v)}
-            className="w-10 h-10 rounded-2xl bg-[#0b0f19]/84 backdrop-blur-2xl border border-white/[0.09] text-slate-300 hover:text-white flex items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.4)] active:scale-92 transition"
+            className="w-11 h-11 rounded-2xl bg-white/95 backdrop-blur-xl border border-[#191F28]/[0.06] text-[#4E5968] flex items-center justify-center shadow-[0_8px_24px_rgba(25,31,40,0.08)] active:scale-92 transition"
             title="지도 테마 전환"
           >
-            {darkMap ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            {darkMap ? <Sun className="w-[18px] h-[18px]" /> : <Moon className="w-[18px] h-[18px]" />}
           </button>
           <button
             onClick={() => setShowSettings(true)}
-            className="w-10 h-10 rounded-2xl bg-[#0b0f19]/84 backdrop-blur-2xl border border-white/[0.09] text-slate-300 hover:text-white flex items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.4)] active:scale-92 transition"
+            className="w-11 h-11 rounded-2xl bg-white/95 backdrop-blur-xl border border-[#191F28]/[0.06] text-[#4E5968] flex items-center justify-center shadow-[0_8px_24px_rgba(25,31,40,0.08)] active:scale-92 transition"
             title="설정"
           >
-            <SlidersHorizontal className="w-4 h-4" />
+            <SlidersHorizontal className="w-[18px] h-[18px]" />
           </button>
         </div>
       </header>
 
-      {/* SLEEK TOAST NOTIFICATION */}
+      {/* CLEAN TOAST */}
       {toast && (
-        <div className="fixed top-[76px] left-1/2 -translate-x-1/2 px-4 py-2 rounded-full bg-[#0b0f19]/92 backdrop-blur-2xl border border-white/[0.12] text-slate-100 text-xs font-medium shadow-[0_12px_32px_rgba(0,0,0,0.55)] z-[650] max-w-[88vw] text-center">
+        <div className="fixed top-[80px] left-1/2 -translate-x-1/2 px-4 py-2.5 rounded-full bg-[#191F28]/92 backdrop-blur-xl text-white text-xs font-medium shadow-[0_12px_32px_rgba(25,31,40,0.22)] z-[650] max-w-[88vw] text-center">
           {toast}
         </div>
       )}
 
       {/* POLYGON INSPECTOR CARD */}
       {selectedTerritory && !isRunning && (
-        <div className="fixed top-[80px] left-1/2 -translate-x-1/2 w-[calc(100%-32px)] max-w-[360px] rounded-2xl bg-[#0b0f19]/92 backdrop-blur-2xl border border-white/[0.1] px-4 py-3.5 shadow-[0_16px_40px_rgba(0,0,0,0.55)] z-[550] flex items-center justify-between gap-3">
+        <div className="fixed top-[84px] left-1/2 -translate-x-1/2 w-[calc(100%-32px)] max-w-[360px] rounded-[22px] bg-white/96 backdrop-blur-xl border border-[#191F28]/[0.07] px-4 py-3.5 shadow-[0_14px_36px_rgba(25,31,40,0.14)] z-[550] flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span
@@ -688,64 +685,64 @@ export default function App() {
                   backgroundColor:
                     selectedTerritory.ownerId === myOwnerId
                       ? MY_TERRITORY_COLOR
-                      : selectedTerritory.color || '#f43f5e',
+                      : selectedTerritory.color || '#FF6B81',
                 }}
               />
-              <span className="text-[13px] font-bold text-white truncate">
+              <span className="text-[13px] font-bold text-[#191F28] truncate">
                 {selectedTerritory.ownerId === myOwnerId
                   ? '내 영토'
                   : `${selectedTerritory.ownerName}의 영토`}
               </span>
-              <span className="text-xs font-semibold text-emerald-400 tabular-nums">
+              <span className="text-xs font-bold text-[#6C5CE7] tabular-nums">
                 {formatArea(selectedTerritory.areaM2)}
               </span>
-              <span className="text-[11px] text-slate-500">
+              <span className="text-[11px] text-[#8B95A1]">
                 {timeAgoLabel(selectedTerritory.updatedAt)}
               </span>
             </div>
-            <p className="text-[11px] text-slate-400 mt-1">
+            <p className="text-[11px] text-[#6B7684] mt-1">
               {selectedTerritory.ownerId === myOwnerId
                 ? '이번 주 리그 면적에 합산된 영토입니다.'
-                : '겹쳐서 도형을 그리면 겹친 영역만큼 탈취할 수 있습니다.'}
+                : '겹쳐서 한 바퀴 도형을 그리면 겹친 만큼 탈취할 수 있어요.'}
             </p>
           </div>
           <button
             onClick={() => setSelectedTerritory(null)}
-            className="w-7 h-7 rounded-full bg-white/[0.06] text-slate-400 flex items-center justify-center shrink-0"
+            className="w-7 h-7 rounded-full bg-[#F2F4F6] text-[#6B7684] flex items-center justify-center shrink-0"
           >
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
-      {/* RECENTER BUTTON (shows emerald active state vs muted unlocked state) */}
+      {/* RECENTER BUTTON */}
       <button
         onClick={() => findMyLocationOnce(false)}
-        className={`fixed right-4 bottom-44 w-11 h-11 rounded-2xl backdrop-blur-2xl border flex items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.45)] active:scale-92 transition z-[500] ${
+        className={`fixed right-4 bottom-44 w-11 h-11 rounded-2xl bg-white/95 backdrop-blur-xl border flex items-center justify-center shadow-[0_8px_24px_rgba(25,31,40,0.1)] active:scale-92 transition z-[500] ${
           followUser
-            ? 'bg-[#0b0f19]/88 border-emerald-400/35 text-emerald-400'
-            : 'bg-[#0b0f19]/84 border-white/[0.09] text-slate-300'
+            ? 'border-[#6C5CE7]/40 text-[#6C5CE7]'
+            : 'border-[#191F28]/[0.07] text-[#4E5968]'
         }`}
-        title="내 위치로 이동"
+        title="내 위치로"
       >
         <LocateFixed className="w-[18px] h-[18px]" />
       </button>
 
-      {/* BOTTOM DOCK / PRO RUNNING HUD */}
+      {/* BOTTOM WILLU-STYLE WHITE CARD DOCK / RUNNING HUD */}
       <footer className="fixed bottom-5 left-4 right-4 max-w-[440px] mx-auto z-[500]">
         {!isRunning ? (
           <div className="space-y-2.5">
-            {/* Minimalist Segmented Goal Picker */}
-            <div className="flex items-center justify-center gap-2">
-              <div className="inline-flex items-center p-1 rounded-full bg-[#0b0f19]/84 backdrop-blur-2xl border border-white/[0.08] shadow-lg">
+            {/* Goal Segmented Pill + Active Test Badge */}
+            <div className="flex items-center justify-center gap-2 flex-wrap">
+              <div className="inline-flex items-center p-1 rounded-full bg-white/95 backdrop-blur-xl border border-[#191F28]/[0.06] shadow-[0_6px_20px_rgba(25,31,40,0.08)]">
                 {[3, 5, 10].map((km) => (
                   <button
                     key={km}
                     onClick={() => setGoalKm(km)}
                     className={`px-3.5 py-1 rounded-full text-[11px] font-bold tracking-tight transition ${
                       goalKm === km
-                        ? 'bg-white text-[#06080f] shadow-xs'
-                        : 'text-slate-400 hover:text-slate-200'
+                        ? 'bg-[#191F28] text-white shadow-xs'
+                        : 'text-[#6B7684] hover:text-[#191F28]'
                     }`}
                   >
                     {km}K
@@ -753,59 +750,63 @@ export default function App() {
                 ))}
               </div>
               {simMode && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-amber-500/15 border border-amber-400/30 text-amber-300 text-[10px] font-semibold backdrop-blur-xl">
+                <button
+                  onClick={() => setSimMode(false)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F3F0FF] border border-[#6C5CE7]/25 text-[#6C5CE7] text-[11px] font-bold shadow-sm"
+                >
                   <Footprints className="w-3 h-3" />
-                  TEST {simSpeedKmh}km/h
-                </span>
+                  테스트 모드 ({simSpeedKmh}km/h)
+                  <X className="w-3 h-3 ml-0.5" />
+                </button>
               )}
             </div>
 
-            {/* Flagship Obsidian Floating Action Dock */}
-            <div className="flex items-center gap-2 p-2 rounded-[26px] bg-[#0b0f19]/88 backdrop-blur-2xl border border-white/[0.09] shadow-[0_16px_48px_rgba(0,0,0,0.55)]">
+            {/* Clean White Floating Dock */}
+            <div className="flex items-center gap-2 p-2 rounded-[26px] bg-white/96 backdrop-blur-xl border border-[#191F28]/[0.06] shadow-[0_14px_40px_rgba(25,31,40,0.12)]">
               <button
                 onClick={() => setShowLeague(true)}
-                className="w-14 h-13 rounded-[20px] bg-white/[0.05] hover:bg-white/[0.09] text-slate-300 flex flex-col items-center justify-center gap-0.5 active:scale-94 transition shrink-0"
+                className="w-14 h-13 rounded-[20px] bg-[#F7F8FA] hover:bg-[#EFF1F5] text-[#4E5968] flex flex-col items-center justify-center gap-0.5 active:scale-94 transition shrink-0"
               >
-                <Trophy className="w-4 h-4 text-amber-400" />
-                <span className="text-[10px] font-semibold">리그</span>
+                <Trophy className="w-4 h-4 text-[#6C5CE7]" />
+                <span className="text-[10px] font-bold">리그</span>
               </button>
 
               <button
                 onClick={startRun}
-                className="flex-1 h-13 rounded-[20px] bg-[#10b981] hover:bg-[#34d399] text-[#04130d] font-extrabold text-[15px] tracking-tight shadow-[0_8px_24px_rgba(16,185,129,0.35)] active:scale-[0.98] transition flex items-center justify-center gap-2"
+                className="flex-1 h-13 rounded-[20px] bg-[#6C5CE7] hover:bg-[#5B4CE6] text-white font-bold text-[15px] tracking-tight shadow-[0_8px_22px_rgba(108,92,231,0.32)] active:scale-[0.98] transition flex items-center justify-center gap-2"
               >
-                <Play className="w-4 h-4 fill-[#04130d]" />
+                <Play className="w-4 h-4 fill-white" />
                 러닝 시작
               </button>
 
               <button
                 onClick={() => setShowHistory(true)}
-                className="w-14 h-13 rounded-[20px] bg-white/[0.05] hover:bg-white/[0.09] text-slate-300 flex flex-col items-center justify-center gap-0.5 active:scale-94 transition shrink-0"
+                className="w-14 h-13 rounded-[20px] bg-[#F7F8FA] hover:bg-[#EFF1F5] text-[#4E5968] flex flex-col items-center justify-center gap-0.5 active:scale-94 transition shrink-0"
               >
-                <History className="w-4 h-4 text-slate-300" />
-                <span className="text-[10px] font-semibold">기록</span>
+                <History className="w-4 h-4 text-[#4E5968]" />
+                <span className="text-[10px] font-bold">기록</span>
               </button>
             </div>
           </div>
         ) : (
           <div className="space-y-2.5">
-            {/* Minimal Status Chip */}
+            {/* Status Pill */}
             <div className="flex justify-center">
               {loopReady && !isPaused ? (
-                <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#10b981] text-[#04130d] shadow-[0_8px_24px_rgba(16,185,129,0.45)]">
+                <div className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-bold bg-[#6C5CE7] text-white shadow-[0_8px_24px_rgba(108,92,231,0.38)]">
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   출발지 도착 · 종료 시 {formatArea(livePreview?.areaM2 || 0)} 확정
                 </div>
               ) : (
                 <div
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-semibold backdrop-blur-2xl border shadow-lg ${
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-bold backdrop-blur-xl border shadow-sm ${
                     isPaused
-                      ? 'bg-[#0b0f19]/92 text-slate-300 border-white/12'
+                      ? 'bg-white/95 text-[#6B7684] border-[#191F28]/10'
                       : speedGuard.status === 'RUNNING'
-                      ? 'bg-[#0b0f19]/92 text-emerald-400 border-emerald-400/35'
+                      ? 'bg-white/95 text-[#6C5CE7] border-[#6C5CE7]/25'
                       : speedGuard.status === 'OVERSPEED'
-                      ? 'bg-rose-600/95 text-white border-rose-400/50'
-                      : 'bg-[#0b0f19]/92 text-amber-300 border-amber-400/30'
+                      ? 'bg-[#FF4769] text-white border-[#FF4769]'
+                      : 'bg-white/95 text-[#4E5968] border-[#191F28]/10'
                   }`}
                 >
                   {speedGuard.status === 'OVERSPEED' ? (
@@ -822,76 +823,72 @@ export default function App() {
               )}
             </div>
 
-            {/* Pro Athletic Telemetry HUD */}
-            <div className="rounded-[28px] bg-[#0b0f19]/92 backdrop-blur-2xl border border-white/[0.09] p-4 shadow-[0_20px_56px_rgba(0,0,0,0.6)]">
-              {/* Ultra-thin Goal Progress */}
-              <div className="flex items-center justify-between text-[10px] font-semibold text-slate-400 mb-1.5">
+            {/* Clean White Telemetry Card */}
+            <div className="rounded-[28px] bg-white/96 backdrop-blur-xl border border-[#191F28]/[0.07] p-4 shadow-[0_18px_48px_rgba(25,31,40,0.14)]">
+              <div className="flex items-center justify-between text-[10px] font-bold text-[#8B95A1] mb-1.5">
                 <span className="uppercase tracking-wider">GOAL {goalKm}KM</span>
-                <span className="text-emerald-400 tabular-nums">{Math.round(goalPct)}%</span>
+                <span className="text-[#6C5CE7] tabular-nums">{Math.round(goalPct)}%</span>
               </div>
-              <div className="w-full h-1 rounded-full bg-white/[0.08] overflow-hidden mb-4">
+              <div className="w-full h-1.5 rounded-full bg-[#F2F4F6] overflow-hidden mb-4">
                 <div
-                  className="h-full bg-emerald-400 transition-all duration-300 rounded-full"
+                  className="h-full bg-[#6C5CE7] transition-all duration-300 rounded-full"
                   style={{ width: `${goalPct}%` }}
                 />
               </div>
 
-              {/* Hero Telemetry Numbers */}
-              <div className="grid grid-cols-3 divide-x divide-white/[0.07] text-center mb-4">
+              <div className="grid grid-cols-3 divide-x divide-[#F2F4F6] text-center mb-4">
                 <div className="px-1">
-                  <div className="text-[28px] font-black text-white tabular-nums leading-none tracking-tight">
+                  <div className="text-[28px] font-black text-[#191F28] tabular-nums leading-none tracking-tight">
                     {(runDistanceM / 1000).toFixed(2)}
                   </div>
-                  <div className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mt-1.5">
+                  <div className="text-[10px] font-semibold text-[#8B95A1] uppercase tracking-wider mt-1.5">
                     KM
                   </div>
                 </div>
                 <div className="px-1">
-                  <div className="text-[28px] font-black text-white tabular-nums leading-none tracking-tight">
+                  <div className="text-[28px] font-black text-[#191F28] tabular-nums leading-none tracking-tight">
                     {formatPace(liveSpeedKmh)}
                   </div>
-                  <div className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mt-1.5">
+                  <div className="text-[10px] font-semibold text-[#8B95A1] uppercase tracking-wider mt-1.5">
                     PACE
                   </div>
                 </div>
                 <div className="px-1 flex flex-col justify-center">
-                  <div className="text-[17px] font-extrabold text-emerald-400 tabular-nums leading-tight tracking-tight">
+                  <div className="text-[17px] font-extrabold text-[#6C5CE7] tabular-nums leading-tight tracking-tight">
                     {livePreview ? formatArea(livePreview.areaM2) : '—'}
                   </div>
-                  <div className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mt-1.5">
+                  <div className="text-[10px] font-semibold text-[#8B95A1] uppercase tracking-wider mt-1.5">
                     TERRITORY
                   </div>
                 </div>
               </div>
 
-              {/* Secondary Clean Strip */}
-              <div className="flex items-center justify-between px-3.5 py-2 mb-3.5 rounded-xl bg-white/[0.04] text-[11px] font-medium text-slate-300">
+              <div className="flex items-center justify-between px-3.5 py-2 mb-3.5 rounded-xl bg-[#F7F8FA] text-[11px] font-semibold text-[#4E5968]">
                 <span className="inline-flex items-center gap-1.5 tabular-nums">
-                  <Clock className="w-3.5 h-3.5 text-slate-400" />
+                  <Clock className="w-3.5 h-3.5 text-[#8B95A1]" />
                   {formatDuration(runElapsedSec)}
                 </span>
                 <span className="inline-flex items-center gap-1.5 tabular-nums">
-                  <Flame className="w-3.5 h-3.5 text-orange-400" />
+                  <Flame className="w-3.5 h-3.5 text-[#FF6B81]" />
                   {liveKcal} kcal
                 </span>
-                <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
+                <span className="inline-flex items-center gap-1 text-[#6C5CE7] font-bold">
                   <Layers className="w-3.5 h-3.5" />
                   {loopReady ? '루프 완성' : '도형 그리는 중'}
                 </span>
               </div>
 
-              {/* Controls */}
               {confirmStop ? (
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     onClick={() => setConfirmStop(false)}
-                    className="h-12 rounded-2xl bg-white/[0.07] text-slate-200 font-semibold text-sm active:scale-98 transition"
+                    className="h-12 rounded-2xl bg-[#F2F4F6] text-[#4E5968] font-bold text-sm active:scale-98 transition"
                   >
                     계속 뛰기
                   </button>
                   <button
                     onClick={stopRun}
-                    className="h-12 rounded-2xl bg-[#10b981] text-[#04130d] font-extrabold text-sm active:scale-98 transition"
+                    className="h-12 rounded-2xl bg-[#6C5CE7] text-white font-bold text-sm active:scale-98 transition"
                   >
                     영토 확정하기
                   </button>
@@ -900,18 +897,18 @@ export default function App() {
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     onClick={() => setIsPaused((p) => !p)}
-                    className="h-12 rounded-2xl bg-white/[0.07] hover:bg-white/[0.11] text-white font-semibold text-sm flex items-center justify-center gap-1.5 active:scale-98 transition"
+                    className="h-12 rounded-2xl bg-[#F2F4F6] hover:bg-[#E5E8EB] text-[#191F28] font-bold text-sm flex items-center justify-center gap-1.5 active:scale-98 transition"
                   >
                     {isPaused ? (
-                      <Play className="w-4 h-4 fill-white" />
+                      <Play className="w-4 h-4 fill-[#191F28]" />
                     ) : (
-                      <Pause className="w-4 h-4 fill-white" />
+                      <Pause className="w-4 h-4 fill-[#191F28]" />
                     )}
                     {isPaused ? '재개' : '일시정지'}
                   </button>
                   <button
                     onClick={() => setConfirmStop(true)}
-                    className="h-12 rounded-2xl bg-rose-500/90 hover:bg-rose-500 text-white font-bold text-sm flex items-center justify-center gap-1.5 active:scale-98 transition"
+                    className="h-12 rounded-2xl bg-[#191F28] hover:bg-[#333D4B] text-white font-bold text-sm flex items-center justify-center gap-1.5 active:scale-98 transition"
                   >
                     <Square className="w-3.5 h-3.5 fill-white" />
                     종료
@@ -923,52 +920,51 @@ export default function App() {
         )}
       </footer>
 
-      {/* WEEKLY 20-RUNNER LEAGUE SHEET */}
+      {/* WEEKLY 20-RUNNER LEAGUE SHEET (WillU Clean White Card) */}
       {showLeague && (
         <div
-          className="fixed inset-0 z-[700] bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-[700] bg-[#191F28]/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setShowLeague(false)}
         >
           <div
-            className="w-full max-w-[420px] max-h-[84dvh] flex flex-col rounded-t-[30px] sm:rounded-[30px] bg-[#0b0f19] border-t sm:border border-white/[0.1] px-5 pt-3 pb-6 shadow-2xl"
+            className="w-full max-w-[420px] max-h-[84dvh] flex flex-col rounded-t-[30px] sm:rounded-[30px] bg-white px-5 pt-3 pb-6 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="w-10 h-1 rounded-full bg-white/15 mx-auto mb-4" />
+            <div className="w-10 h-1 rounded-full bg-[#E5E8EB] mx-auto mb-4" />
 
             <div className="flex items-start justify-between mb-4">
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="text-[17px] font-extrabold text-white tracking-tight">
+                  <h2 className="text-[18px] font-extrabold text-[#191F28] tracking-tight">
                     {currentTier.name}
                   </h2>
-                  <span className="px-2 py-0.5 rounded-md bg-white/[0.07] text-[10px] font-semibold text-slate-300">
+                  <span className="px-2 py-0.5 rounded-md bg-[#F3F0FF] text-[11px] font-bold text-[#6C5CE7]">
                     동네 20인전
                   </span>
                 </div>
-                <div className="flex items-center gap-2 text-xs text-slate-400 mt-1">
-                  <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
+                <div className="flex items-center gap-2 text-xs text-[#6B7684] mt-1">
+                  <span className="inline-flex items-center gap-1 text-[#6C5CE7] font-bold">
                     <Clock className="w-3 h-3" /> {timeLeftLabel}
                   </span>
-                  <span className="text-white/20">·</span>
+                  <span className="text-[#D1D6DB]">·</span>
                   <span>매주 월요일 리셋</span>
                 </div>
               </div>
               <button
                 onClick={() => setShowLeague(false)}
-                className="w-8 h-8 rounded-full bg-white/[0.06] text-slate-400 flex items-center justify-center"
+                className="w-8 h-8 rounded-full bg-[#F2F4F6] text-[#6B7684] flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Promotion Status Card */}
             <div
-              className={`rounded-2xl px-4 py-3 mb-3.5 border text-xs font-semibold flex items-center justify-between ${
+              className={`rounded-2xl px-4 py-3 mb-3.5 text-xs font-bold flex items-center justify-between ${
                 myRank <= PROMOTE_CUTOFF
-                  ? 'bg-emerald-500/10 border-emerald-400/25 text-emerald-300'
+                  ? 'bg-[#F3F0FF] text-[#6C5CE7]'
                   : myRank >= DEMOTE_START
-                  ? 'bg-rose-500/10 border-rose-400/25 text-rose-300'
-                  : 'bg-white/[0.04] border-white/[0.08] text-slate-200'
+                  ? 'bg-[#FFF0F3] text-[#FF4769]'
+                  : 'bg-[#F7F8FA] text-[#4E5968]'
               }`}
             >
               <span>
@@ -978,7 +974,6 @@ export default function App() {
               </span>
             </div>
 
-            {/* Standings */}
             <div className="space-y-1.5 overflow-y-auto flex-1 pr-1">
               {leagueStandings.map((row, idx) => {
                 const rank = idx + 1;
@@ -988,59 +983,61 @@ export default function App() {
                 return (
                   <React.Fragment key={row.id}>
                     {showPromoteDivider && (
-                      <div className="flex items-center gap-2 py-2 text-[10px] font-bold uppercase tracking-wider text-emerald-400">
-                        <div className="h-px flex-1 bg-emerald-400/20" />
+                      <div className="flex items-center gap-2 py-2 text-[10px] font-bold uppercase tracking-wider text-[#6C5CE7]">
+                        <div className="h-px flex-1 bg-[#E9E4FF]" />
                         <span className="inline-flex items-center gap-1">
                           <ArrowUp className="w-3 h-3" /> TOP 5 승급권
                         </span>
-                        <div className="h-px flex-1 bg-emerald-400/20" />
+                        <div className="h-px flex-1 bg-[#E9E4FF]" />
                       </div>
                     )}
                     {showDemoteDivider && (
-                      <div className="flex items-center gap-2 py-2 text-[10px] font-bold uppercase tracking-wider text-rose-400">
-                        <div className="h-px flex-1 bg-rose-400/20" />
+                      <div className="flex items-center gap-2 py-2 text-[10px] font-bold uppercase tracking-wider text-[#FF4769]">
+                        <div className="h-px flex-1 bg-[#FFE1E7]" />
                         <span className="inline-flex items-center gap-1">
                           <ArrowDown className="w-3 h-3" /> 하위 5명 강등권
                         </span>
-                        <div className="h-px flex-1 bg-rose-400/20" />
+                        <div className="h-px flex-1 bg-[#FFE1E7]" />
                       </div>
                     )}
                     <div
                       className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl border ${
                         row.isMe
-                          ? 'bg-emerald-500/12 border-emerald-400/35'
-                          : 'bg-white/[0.025] border-white/[0.05]'
+                          ? 'bg-[#F8F6FF] border-[#6C5CE7]/30'
+                          : 'bg-[#F9FAFB] border-transparent'
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <span
-                          className={`w-5 text-center text-xs font-bold tabular-nums ${
+                          className={`w-5 text-center text-xs font-extrabold tabular-nums ${
                             rank <= 3
-                              ? 'text-amber-300'
+                              ? 'text-[#6C5CE7]'
                               : rank <= PROMOTE_CUTOFF
-                              ? 'text-emerald-400'
+                              ? 'text-[#191F28]'
                               : rank >= DEMOTE_START
-                              ? 'text-rose-400'
-                              : 'text-slate-500'
+                              ? 'text-[#FF4769]'
+                              : 'text-[#8B95A1]'
                           }`}
                         >
                           {rank}
                         </span>
                         <span
-                          className="w-2 h-2 rounded-full shrink-0"
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
                           style={{ backgroundColor: row.color }}
                         />
-                        <span className="text-[13px] font-semibold text-white truncate">
+                        <span className="text-[13px] font-bold text-[#191F28] truncate">
                           {row.name}
                           {row.isMe && (
-                            <span className="ml-1.5 text-[10px] font-bold text-emerald-400">ME</span>
+                            <span className="ml-1.5 px-1.5 py-0.5 rounded bg-[#6C5CE7] text-white text-[9px] font-bold">
+                              ME
+                            </span>
                           )}
                         </span>
-                        <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
+                        <span className="text-[11px] text-[#8B95A1] tabular-nums shrink-0">
                           {row.pace}
                         </span>
                       </div>
-                      <span className="text-xs font-bold text-slate-200 tabular-nums shrink-0">
+                      <span className="text-xs font-bold text-[#191F28] tabular-nums shrink-0">
                         {formatArea(row.areaM2)}
                       </span>
                     </div>
@@ -1055,31 +1052,31 @@ export default function App() {
       {/* RUN HISTORY SHEET */}
       {showHistory && (
         <div
-          className="fixed inset-0 z-[700] bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-[700] bg-[#191F28]/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setShowHistory(false)}
         >
           <div
-            className="w-full max-w-[420px] max-h-[80dvh] flex flex-col rounded-t-[30px] sm:rounded-[30px] bg-[#0b0f19] border-t sm:border border-white/[0.1] px-5 pt-3 pb-6 shadow-2xl"
+            className="w-full max-w-[420px] max-h-[80dvh] flex flex-col rounded-t-[30px] sm:rounded-[30px] bg-white px-5 pt-3 pb-6 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="w-10 h-1 rounded-full bg-white/15 mx-auto mb-4" />
+            <div className="w-10 h-1 rounded-full bg-[#E5E8EB] mx-auto mb-4" />
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h2 className="text-[17px] font-extrabold text-white tracking-tight">러닝 기록</h2>
-                <p className="text-xs text-slate-400 mt-0.5 tabular-nums">
+                <h2 className="text-[18px] font-extrabold text-[#191F28] tracking-tight">러닝 기록</h2>
+                <p className="text-xs text-[#6B7684] mt-0.5 tabular-nums">
                   누적 {totalRunKm.toFixed(2)} km · 주간 영토 {formatArea(myAreaM2)}
                 </p>
               </div>
               <button
                 onClick={() => setShowHistory(false)}
-                className="w-8 h-8 rounded-full bg-white/[0.06] text-slate-400 flex items-center justify-center"
+                className="w-8 h-8 rounded-full bg-[#F2F4F6] text-[#6B7684] flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {runHistory.length === 0 ? (
-              <div className="py-12 text-center text-xs text-slate-500">
+              <div className="py-12 text-center text-xs text-[#8B95A1]">
                 아직 완료한 러닝 기록이 없습니다. 첫 도형을 그려보세요.
               </div>
             ) : (
@@ -1087,25 +1084,25 @@ export default function App() {
                 {runHistory.map((r) => (
                   <div
                     key={r.id}
-                    className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/[0.06] flex items-center justify-between"
+                    className="p-3.5 rounded-2xl bg-[#F7F8FA] flex items-center justify-between"
                   >
                     <div>
-                      <div className="text-[13px] font-bold text-white tabular-nums">
+                      <div className="text-[13px] font-bold text-[#191F28] tabular-nums">
                         {r.distanceKm.toFixed(2)} km
-                        <span className="text-slate-500 font-normal mx-1.5">·</span>
+                        <span className="text-[#B0B8C1] font-normal mx-1.5">·</span>
                         {r.avgPace}/km
                       </div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">
+                      <div className="text-[11px] text-[#6B7684] mt-0.5">
                         {r.date} · {r.placeName} · {formatDuration(r.elapsedSec || 0)}
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="px-2.5 py-1 rounded-lg bg-emerald-500/12 text-emerald-400 text-xs font-bold tabular-nums">
+                      <span className="px-2.5 py-1 rounded-lg bg-[#F3F0FF] text-[#6C5CE7] text-xs font-bold tabular-nums">
                         +{formatArea(r.claimedAreaM2 || 0)}
                       </span>
                       <button
                         onClick={() => downloadRunShareCard(r, myAreaM2, myRank)}
-                        className="w-8 h-8 rounded-xl bg-white/[0.06] text-slate-300 flex items-center justify-center active:scale-92"
+                        className="w-8 h-8 rounded-xl bg-white border border-[#E5E8EB] text-[#4E5968] flex items-center justify-center active:scale-92"
                         title="인증 카드 저장"
                       >
                         <Download className="w-3.5 h-3.5" />
@@ -1122,31 +1119,30 @@ export default function App() {
       {/* SETTINGS SHEET */}
       {showSettings && (
         <div
-          className="fixed inset-0 z-[700] bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-[700] bg-[#191F28]/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setShowSettings(false)}
         >
           <div
-            className="w-full max-w-[420px] max-h-[85dvh] overflow-y-auto rounded-t-[30px] sm:rounded-[30px] bg-[#0b0f19] border-t sm:border border-white/[0.1] px-5 pt-3 pb-6 shadow-2xl"
+            className="w-full max-w-[420px] max-h-[85dvh] overflow-y-auto rounded-t-[30px] sm:rounded-[30px] bg-white px-5 pt-3 pb-6 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="w-10 h-1 rounded-full bg-white/15 mx-auto mb-4" />
+            <div className="w-10 h-1 rounded-full bg-[#E5E8EB] mx-auto mb-4" />
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-[17px] font-extrabold text-white tracking-tight">설정</h2>
+              <h2 className="text-[18px] font-extrabold text-[#191F28] tracking-tight">설정</h2>
               <button
                 onClick={() => setShowSettings(false)}
-                className="w-8 h-8 rounded-full bg-white/[0.06] text-slate-400 flex items-center justify-center"
+                className="w-8 h-8 rounded-full bg-[#F2F4F6] text-[#6B7684] flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Rule Summary */}
-            <div className="rounded-2xl bg-white/[0.03] border border-white/[0.07] p-4 mb-3 space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-400">
+            <div className="rounded-2xl bg-[#F8F6FF] p-4 mb-3 space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-[#6C5CE7]">
                 <ShieldCheck className="w-4 h-4" />
                 도형 땅따먹기 · 주간 리그 규칙
               </div>
-              <ul className="text-xs text-slate-300 space-y-1.5 leading-relaxed">
+              <ul className="text-xs text-[#4E5968] space-y-1.5 leading-relaxed">
                 <li>• 뛰어서 한 바퀴 도형을 그리면 안쪽 면적 전체가 내 영토</li>
                 <li>• 남의 영토를 겹쳐 그리면 겹친 조각만 잘라서 탈취</li>
                 <li>• 매주 월요일 리셋되는 동네 20인 리그 (TOP 5 승급)</li>
@@ -1154,17 +1150,16 @@ export default function App() {
               </ul>
             </div>
 
-            {/* Indoor Simulator */}
-            <div className="rounded-2xl bg-white/[0.03] border border-white/[0.07] p-4 mb-3">
+            <div className="rounded-2xl bg-[#F7F8FA] p-4 mb-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-white flex items-center gap-2">
-                  <Footprints className="w-4 h-4 text-amber-400" />
+                <span className="text-xs font-bold text-[#191F28] flex items-center gap-2">
+                  <Footprints className="w-4 h-4 text-[#6C5CE7]" />
                   실내 테스트 조깅 모드
                 </span>
                 <button
                   onClick={() => setSimMode((v) => !v)}
                   className={`px-3 py-1 rounded-full text-[11px] font-bold transition ${
-                    simMode ? 'bg-amber-400 text-[#06080f]' : 'bg-white/[0.08] text-slate-400'
+                    simMode ? 'bg-[#6C5CE7] text-white' : 'bg-[#E5E8EB] text-[#6B7684]'
                   }`}
                 >
                   {simMode ? 'ON' : 'OFF'}
@@ -1172,8 +1167,8 @@ export default function App() {
               </div>
               {simMode && (
                 <div className="mt-3 space-y-2">
-                  <p className="text-[11px] text-slate-400">
-                    러닝 시작 후 지도를 3~4곳 탭해서 도형을 그린 뒤 종료를 누르세요.
+                  <p className="text-[11px] text-[#6B7684]">
+                    실내 테스트용 기능입니다. 러닝 시작 후 지도를 3~4곳 탭해 도형을 그린 뒤 종료를 누르세요. (실외 러닝 시 OFF)
                   </p>
                   <div className="grid grid-cols-3 gap-1.5">
                     {[
@@ -1184,10 +1179,10 @@ export default function App() {
                       <button
                         key={opt.v}
                         onClick={() => setSimSpeedKmh(opt.v)}
-                        className={`py-2 rounded-xl text-[11px] font-semibold border transition ${
+                        className={`py-2 rounded-xl text-[11px] font-bold border transition ${
                           simSpeedKmh === opt.v
-                            ? 'bg-white text-[#06080f] border-white'
-                            : 'bg-white/[0.04] text-slate-300 border-white/[0.08]'
+                            ? 'bg-[#191F28] text-white border-[#191F28]'
+                            : 'bg-white text-[#4E5968] border-[#E5E8EB]'
                         }`}
                       >
                         {opt.label}
@@ -1198,24 +1193,23 @@ export default function App() {
               )}
             </div>
 
-            {/* Account Sync */}
-            <div className="rounded-2xl bg-white/[0.03] border border-white/[0.07] p-4 mb-3">
-              <div className="flex items-center gap-2 text-xs font-semibold text-white mb-3">
-                <Cloud className="w-4 h-4 text-emerald-400" />
+            <div className="rounded-2xl bg-[#F7F8FA] p-4 mb-3">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#191F28] mb-3">
+                <Cloud className="w-4 h-4 text-[#6C5CE7]" />
                 실시간 리그 동기화 계정
               </div>
               {user ? (
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <User className="w-4 h-4 text-slate-300" />
-                    <span className="text-xs font-semibold text-white">{myOwnerName}</span>
+                    <User className="w-4 h-4 text-[#4E5968]" />
+                    <span className="text-xs font-bold text-[#191F28]">{myOwnerName}</span>
                   </div>
                   <button
                     onClick={async () => {
                       await signOutUser();
                       setUser(null);
                     }}
-                    className="px-3 py-1.5 rounded-xl bg-white/[0.07] text-xs font-semibold text-slate-300 inline-flex items-center gap-1"
+                    className="px-3 py-1.5 rounded-xl bg-white border border-[#E5E8EB] text-xs font-semibold text-[#4E5968] inline-flex items-center gap-1"
                   >
                     <LogOut className="w-3.5 h-3.5" /> 로그아웃
                   </button>
@@ -1230,12 +1224,12 @@ export default function App() {
                   </button>
                   <button
                     onClick={() => signInWithOAuth('google').then((r) => r.error && showToast(r.error.message))}
-                    className="w-full py-2.5 rounded-xl bg-white text-[#06080f] font-bold text-xs"
+                    className="w-full py-2.5 rounded-xl bg-white border border-[#E5E8EB] text-[#191F28] font-bold text-xs"
                   >
                     Google로 계속하기
                   </button>
                   {!isSupabaseConfigured && (
-                    <p className="text-[10px] text-slate-500">
+                    <p className="text-[10px] text-[#8B95A1]">
                       Supabase 연결 시 멀티플레이어 실시간 동기화가 활성화됩니다.
                     </p>
                   )}
@@ -1245,7 +1239,7 @@ export default function App() {
 
             <button
               onClick={resetAll}
-              className="w-full py-3 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs font-semibold flex items-center justify-center gap-1.5"
+              className="w-full py-3 rounded-2xl bg-[#FFF0F3] text-[#FF4769] text-xs font-bold flex items-center justify-center gap-1.5"
             >
               <Trash2 className="w-3.5 h-3.5" /> 이번 주 영토 및 기록 초기화
             </button>
@@ -1256,71 +1250,71 @@ export default function App() {
       {/* POST-RUN CLAIM SUMMARY MODAL */}
       {runSummary && (
         <div
-          className="fixed inset-0 z-[750] bg-black/75 backdrop-blur-sm flex items-center justify-center p-5"
+          className="fixed inset-0 z-[750] bg-[#191F28]/50 backdrop-blur-xs flex items-center justify-center p-5"
           onClick={() => setRunSummary(null)}
         >
           <div
-            className="w-full max-w-[350px] rounded-[30px] bg-[#0b0f19] border border-white/[0.12] p-6 text-center shadow-2xl"
+            className="w-full max-w-[350px] rounded-[30px] bg-white p-6 text-center shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-400/25 text-emerald-400 flex items-center justify-center mx-auto mb-3">
+            <div className="w-12 h-12 rounded-2xl bg-[#F3F0FF] text-[#6C5CE7] flex items-center justify-center mx-auto mb-3">
               <CheckCircle2 className="w-6 h-6" />
             </div>
-            <h2 className="text-xl font-extrabold text-white tracking-tight">영토 확정 완료</h2>
-            <p className="text-xs text-slate-400 mt-1 flex items-center justify-center gap-1">
+            <h2 className="text-xl font-extrabold text-[#191F28] tracking-tight">영토 확정 완료</h2>
+            <p className="text-xs text-[#6B7684] mt-1 flex items-center justify-center gap-1">
               <MapPin className="w-3 h-3" /> {runSummary.placeName} · {runSummary.date}
             </p>
 
             {runSummary.prevRank > runSummary.nextRank && (
-              <div className="mt-3 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-xs font-bold">
+              <div className="mt-3 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#F3F0FF] text-[#6C5CE7] text-xs font-bold">
                 <ArrowUp className="w-3.5 h-3.5" />
                 주간 리그 순위 상승 #{runSummary.prevRank} → #{runSummary.nextRank}
               </div>
             )}
 
             <div className="grid grid-cols-2 gap-2.5 my-5">
-              <div className="rounded-2xl bg-white/[0.03] border border-white/[0.07] p-3.5">
-                <div className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
+              <div className="rounded-2xl bg-[#F7F8FA] p-3.5">
+                <div className="text-[10px] font-bold text-[#8B95A1] uppercase tracking-wider">
                   DISTANCE
                 </div>
-                <div className="text-base font-extrabold text-white tabular-nums mt-1">
+                <div className="text-base font-extrabold text-[#191F28] tabular-nums mt-1">
                   {runSummary.distanceKm.toFixed(2)} km
                 </div>
-                <div className="text-[11px] text-slate-400 tabular-nums">{runSummary.avgPace}/km</div>
+                <div className="text-[11px] text-[#6B7684] tabular-nums">{runSummary.avgPace}/km</div>
               </div>
-              <div className="rounded-2xl bg-white/[0.03] border border-white/[0.07] p-3.5">
-                <div className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
+              <div className="rounded-2xl bg-[#F8F6FF] p-3.5">
+                <div className="text-[10px] font-bold text-[#8B95A1] uppercase tracking-wider">
                   CLAIMED
                 </div>
-                <div className="text-base font-extrabold text-emerald-400 tabular-nums mt-1">
+                <div className="text-base font-extrabold text-[#6C5CE7] tabular-nums mt-1">
                   +{formatArea(runSummary.claimedAreaM2)}
                 </div>
-                <div className="text-[11px] text-slate-400">
+                <div className="text-[11px] text-[#6B7684]">
                   {runSummary.shapeType === 'LOOP' ? '폐곡선 루프' : '코스 영토'}
                 </div>
               </div>
-              <div className="rounded-2xl bg-white/[0.03] border border-white/[0.07] p-3.5">
-                <div className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
+              <div className="rounded-2xl bg-[#FFF5F7] p-3.5">
+                <div className="text-[10px] font-bold text-[#8B95A1] uppercase tracking-wider">
                   CARVED
                 </div>
-                <div className="text-base font-extrabold text-amber-300 tabular-nums mt-1 inline-flex items-center gap-1">
+                <div className="text-base font-extrabold text-[#FF4769] tabular-nums mt-1 inline-flex items-center gap-1">
                   <Swords className="w-3.5 h-3.5" />
                   {formatArea(runSummary.stolenAreaM2)}
                 </div>
                 {runSummary.stolenFrom?.length > 0 && (
-                  <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                  <div className="text-[10px] text-[#6B7684] truncate mt-0.5">
                     {runSummary.stolenFrom.join(', ')}
                   </div>
                 )}
               </div>
-              <div className="rounded-2xl bg-white/[0.03] border border-white/[0.07] p-3.5">
-                <div className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
+              <div className="rounded-2xl bg-[#F7F8FA] p-3.5">
+                <div className="text-[10px] font-bold text-[#8B95A1] uppercase tracking-wider">
                   LEAGUE
                 </div>
-                <div className="text-base font-extrabold text-white tabular-nums mt-1">
-                  #{runSummary.nextRank} <span className="text-xs text-slate-500">/ 20</span>
+                <div className="text-base font-extrabold text-[#191F28] tabular-nums mt-1">
+                  #{runSummary.nextRank} <span className="text-xs text-[#8B95A1]">/ 20</span>
                 </div>
-                <div className="text-[11px] text-emerald-400">{currentTier.name}</div>
+                <div className="text-[11px] text-[#6C5CE7] font-semibold">{currentTier.name}</div>
               </div>
             </div>
 
@@ -1330,14 +1324,14 @@ export default function App() {
                   downloadRunShareCard(runSummary, myAreaM2, runSummary.nextRank);
                   showToast('인증 카드가 저장되었습니다');
                 }}
-                className="w-full h-12 rounded-2xl bg-[#10b981] text-[#04130d] font-extrabold text-sm flex items-center justify-center gap-1.5 active:scale-98 transition"
+                className="w-full h-12 rounded-2xl bg-[#6C5CE7] text-white font-bold text-sm flex items-center justify-center gap-1.5 active:scale-98 transition"
               >
                 <Download className="w-4 h-4" />
                 인증 카드 저장
               </button>
               <button
                 onClick={() => setRunSummary(null)}
-                className="w-full h-11 rounded-2xl bg-white/[0.07] text-slate-200 font-semibold text-sm active:scale-98 transition"
+                className="w-full h-11 rounded-2xl bg-[#F2F4F6] text-[#4E5968] font-bold text-sm active:scale-98 transition"
               >
                 지도로 돌아가기
               </button>

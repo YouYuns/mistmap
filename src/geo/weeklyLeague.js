@@ -41,14 +41,15 @@ export function getLeagueTimeLeftLabel(now = new Date()) {
   return `오늘 마감 · ${hours}시간 ${mins}분`;
 }
 
-// 19 realistic neighborhood league rivals (6 visible polygons around user + 13 league-table peers)
+// 19 realistic neighborhood league rivals (6 visible polygons right around user + 13 league-table peers)
+// Soft, curated WillU-inspired pastel/vivid editorial palette
 const LEAGUE_RIVAL_PRESETS = [
-  { id: 'lg_r1', name: '성수치타', color: '#f43f5e', baseAreaM2: 34200, pace: "5'12\"", mapOffset: [0.0022, 0.0024], radiusM: 125, seed: 1 },
-  { id: 'lg_r2', name: '한강러너', color: '#a855f7', baseAreaM2: 28900, pace: "5'28\"", mapOffset: [-0.0024, 0.0018], radiusM: 118, seed: 2 },
-  { id: 'lg_r3', name: '새벽질주', color: '#f97316', baseAreaM2: 24500, pace: "5'40\"", mapOffset: [0.0018, -0.0028], radiusM: 110, seed: 3 },
-  { id: 'lg_r4', name: '야간조깅러', color: '#38bdf8', baseAreaM2: 19800, pace: "5'55\"", mapOffset: [-0.0019, -0.0024], radiusM: 102, seed: 4 },
-  { id: 'lg_r5', name: '5키로장인', color: '#ec4899', baseAreaM2: 16400, pace: "6'05\"", mapOffset: [0.0034, -0.0005], radiusM: 94, seed: 5 },
-  { id: 'lg_r6', name: '동네마라토너', color: '#eab308', baseAreaM2: 13200, pace: "6'15\"", mapOffset: [-0.0035, 0.0004], radiusM: 88, seed: 6 },
+  { id: 'lg_r1', name: '성수치타', color: '#FF6B81', baseAreaM2: 34200, pace: "5'12\"", mapOffset: [0.0014, 0.0015], radiusM: 95, seed: 1 },
+  { id: 'lg_r2', name: '한강러너', color: '#3B82F6', baseAreaM2: 28900, pace: "5'28\"", mapOffset: [-0.0015, 0.0013], radiusM: 90, seed: 2 },
+  { id: 'lg_r3', name: '새벽질주', color: '#F59E0B', baseAreaM2: 24500, pace: "5'40\"", mapOffset: [0.0013, -0.0017], radiusM: 85, seed: 3 },
+  { id: 'lg_r4', name: '야간조깅러', color: '#0EA5E9', baseAreaM2: 19800, pace: "5'55\"", mapOffset: [-0.0014, -0.0015], radiusM: 82, seed: 4 },
+  { id: 'lg_r5', name: '5키로장인', color: '#EC4899', baseAreaM2: 16400, pace: "6'05\"", mapOffset: [0.0024, -0.0002], radiusM: 76, seed: 5 },
+  { id: 'lg_r6', name: '동네마라토너', color: '#14B8A6', baseAreaM2: 13200, pace: "6'15\"", mapOffset: [-0.0024, 0.0003], radiusM: 72, seed: 6 },
   { id: 'lg_r7', name: '퇴근후러닝', color: '#fb7185', baseAreaM2: 11800, pace: "6'10\"" },
   { id: 'lg_r8', name: '커피런', color: '#c084fc', baseAreaM2: 10400, pace: "6'22\"" },
   { id: 'lg_r9', name: '무릎지킴이', color: '#fb923c', baseAreaM2: 9100, pace: "6'30\"" },
