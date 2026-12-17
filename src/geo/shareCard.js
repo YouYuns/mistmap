@@ -1,6 +1,7 @@
-// Generate a sleek Instagram-Story / KakaoTalk shareable Run Territory Card PNG!
+// Generate a sleek Instagram-Story / KakaoTalk shareable Polygon Turf Card PNG!
+import { formatArea } from './polygonTurf';
 
-export function downloadRunShareCard(summary, totalMyHexes) {
+export function downloadRunShareCard(summary, totalMyAreaM2, myRank = 1) {
   const w = 720;
   const h = 900;
   const c = document.createElement('canvas');
@@ -16,30 +17,24 @@ export function downloadRunShareCard(summary, totalMyHexes) {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle decorative hex pattern
-  ctx.strokeStyle = 'rgba(52, 211, 153, 0.12)';
-  ctx.lineWidth = 2;
-  for (let row = 0; row < 5; row++) {
-    for (let col = 0; col < 5; col++) {
-      const cx = 90 + col * 140 + (row % 2 ? 70 : 0);
-      const cy = 110 + row * 155;
-      ctx.beginPath();
-      for (let i = 0; i < 6; i++) {
-        const a = (Math.PI / 3) * i;
-        const px = cx + Math.cos(a) * 52;
-        const py = cy + Math.sin(a) * 52;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
-      ctx.stroke();
-    }
-  }
+  // Subtle decorative organic polygon outlines
+  ctx.strokeStyle = 'rgba(52, 211, 153, 0.14)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(460, 120);
+  ctx.lineTo(630, 180);
+  ctx.lineTo(665, 310);
+  ctx.lineTo(520, 360);
+  ctx.lineTo(420, 250);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(16, 185, 129, 0.08)';
+  ctx.fill();
+  ctx.stroke();
 
   // Brand header
   ctx.fillStyle = '#34d399';
   ctx.font = '900 26px Pretendard, sans-serif';
-  ctx.fillText('MISTMAP · HEX RUN', 56, 86);
+  ctx.fillText('MISTMAP · POLYGON TURF RUN', 56, 86);
 
   ctx.fillStyle = '#94a3b8';
   ctx.font = '600 22px Pretendard, sans-serif';
@@ -48,7 +43,7 @@ export function downloadRunShareCard(summary, totalMyHexes) {
   // Big Hero Distance
   ctx.fillStyle = '#ffffff';
   ctx.font = '900 128px Pretendard, sans-serif';
-  ctx.fillText(summary.distanceKm.toFixed(2), 54, 310);
+  ctx.fillText((summary.distanceKm || 0).toFixed(2), 54, 310);
 
   ctx.fillStyle = '#34d399';
   ctx.font = '800 34px Pretendard, sans-serif';
@@ -69,22 +64,22 @@ export function downloadRunShareCard(summary, totalMyHexes) {
     ctx.fillText(label, x + 26, y + 46);
 
     ctx.fillStyle = accent;
-    ctx.font = '900 46px Pretendard, sans-serif';
+    ctx.font = '900 40px Pretendard, sans-serif';
     ctx.fillText(val, x + 26, y + 112);
   };
 
-  drawBox(56, 430, '평균 페이스', summary.avgPace, '#ffffff');
-  drawBox(374, 430, '새로 점령한 영토', `+${summary.captured}칸`, '#34d399');
-  drawBox(56, 600, '뺏은 영토 · 루프', `⚔${summary.stolen}  🔄${summary.loopBonus}`, '#fbbf24');
-  drawBox(374, 600, '누적 보유 영토', `${totalMyHexes}칸`, '#38bdf8');
+  drawBox(56, 430, '평균 페이스', summary.avgPace || "--'--\"", '#ffffff');
+  drawBox(374, 430, '새로 그린 영토', `+${formatArea(summary.claimedAreaM2 || 0)}`, '#34d399');
+  drawBox(56, 600, '잘라먹은 상대 영토', `⚔ ${formatArea(summary.stolenAreaM2 || 0)}`, '#fbbf24');
+  drawBox(374, 600, `주간 리그 #${myRank}/20`, formatArea(totalMyAreaM2 || 0), '#38bdf8');
 
   // Footer
   ctx.fillStyle = '#64748b';
   ctx.font = '700 20px Pretendard, sans-serif';
-  ctx.fillText('mistmap.vercel.app  ·  러닝으로 내 동네를 점령하세요', 56, 840);
+  ctx.fillText('mistmap.vercel.app  ·  도형을 그려 내 동네를 점령하세요', 56, 840);
 
   const link = document.createElement('a');
-  link.download = `mistmap-run-${summary.date}.png`;
+  link.download = `mistmap-turf-${summary.date}.png`;
   link.href = c.toDataURL('image/png');
   link.click();
 }

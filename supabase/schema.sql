@@ -1,33 +1,29 @@
--- Run in Supabase SQL Editor to enable MISTMAP Multiplayer Hex Turf War & Cloud Sync
+-- Run in Supabase SQL Editor to enable MISTMAP v2.0 Polygon Turf War & Weekly League Sync
 
-CREATE TABLE IF NOT EXISTS public.mistmap_user_data (
-  user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-  data_json JSONB NOT NULL DEFAULT '{}'::jsonb,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-ALTER TABLE public.mistmap_user_data ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY "Users can read own mistmap data"
-  ON public.mistmap_user_data FOR SELECT USING (auth.uid() = user_id);
-CREATE POLICY "Users can insert own mistmap data"
-  ON public.mistmap_user_data FOR INSERT WITH CHECK (auth.uid() = user_id);
-CREATE POLICY "Users can update own mistmap data"
-  ON public.mistmap_user_data FOR UPDATE USING (auth.uid() = user_id);
-
--- Shared Real-Time Hex Territory Table (Running-Only Turf War!)
-CREATE TABLE IF NOT EXISTS public.hex_territories (
-  hex_id TEXT PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS public.polygon_territories (
+  id TEXT PRIMARY KEY,
   owner_id TEXT NOT NULL,
   owner_name TEXT NOT NULL DEFAULT '러너',
+  color TEXT NOT NULL DEFAULT '#10b981',
+  geometry_json JSONB NOT NULL,
+  area_m2 INTEGER NOT NULL DEFAULT 0,
+  week_key TEXT NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-ALTER TABLE public.hex_territories ENABLE ROW LEVEL SECURITY;
+CREATE INDEX IF NOT EXISTS idx_polygon_territories_week
+  ON public.polygon_territories (week_key, updated_at DESC);
 
-CREATE POLICY "Anyone can view hex territories"
-  ON public.hex_territories FOR SELECT USING (true);
-CREATE POLICY "Authenticated users can capture hexes"
-  ON public.hex_territories FOR INSERT TO authenticated WITH CHECK (true);
-CREATE POLICY "Authenticated users can overwrite hexes"
-  ON public.hex_territories FOR UPDATE TO authenticated USING (true);
+ALTER TABLE public.polygon_territories ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Anyone can view polygon territories" ON public.polygon_territories;
+CREATE POLICY "Anyone can view polygon territories"
+  ON public.polygon_territories FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Authenticated users can claim polygons" ON public.polygon_territories;
+CREATE POLICY "Authenticated users can claim polygons"
+  ON public.polygon_territories FOR INSERT TO authenticated WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Authenticated users can update polygons" ON public.polygon_territories;
+CREATE POLICY "Authenticated users can update polygons"
+  ON public.polygon_territories FOR UPDATE TO authenticated USING (true);

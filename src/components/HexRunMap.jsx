@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Map as MapLibreMap, Marker } from 'maplibre-gl';
-import { territoriesToGeoJson } from '../geo/hexGrid';
+import { polygonsToGeoJson } from '../geo/polygonTurf';
 
 const RELIABLE_OSM_STYLE = {
   version: 8,
@@ -22,18 +22,32 @@ const RELIABLE_OSM_STYLE = {
   ],
 };
 
+function applyMapTheme(map, darkMap) {
+  if (!map || !map.getLayer('osm-tiles')) return;
+  if (darkMap) {
+    map.setPaintProperty('osm-tiles', 'raster-saturation', -0.68);
+    map.setPaintProperty('osm-tiles', 'raster-brightness-max', 0.4);
+    map.setPaintProperty('osm-tiles', 'raster-contrast', 0.28);
+  } else {
+    map.setPaintProperty('osm-tiles', 'raster-saturation', 0);
+    map.setPaintProperty('osm-tiles', 'raster-brightness-max', 1);
+    map.setPaintProperty('osm-tiles', 'raster-contrast', 0);
+  }
+}
+
 export default function HexRunMap({
   position,
   territories,
   myOwnerId,
   liveRunners = [],
   runPath,
+  livePreviewGeom = null,
   isRunning,
   darkMap = true,
   simMode,
   followUser,
   onMapTapSim,
-  onHexClick,
+  onTerritoryClick,
   mapRefOut,
 }) {
   const containerRef = useRef(null);
@@ -42,18 +56,55 @@ export default function HexRunMap({
   const startMarkerRef = useRef(null);
   const rivalMarkersRef = useRef([]);
   const loadedRef = useRef(false);
-  const propsRef = useRef({ simMode, isRunning, onMapTapSim, onHexClick, territories, myOwnerId, runPath });
+  const propsRef = useRef({
+    simMode,
+    isRunning,
+    onMapTapSim,
+    onTerritoryClick,
+    territories,
+    myOwnerId,
+    runPath,
+    livePreviewGeom,
+    darkMap,
+  });
 
-  propsRef.current = { simMode, isRunning, onMapTapSim, onHexClick, territories, myOwnerId, runPath };
+  propsRef.current = {
+    simMode,
+    isRunning,
+    onMapTapSim,
+    onTerritoryClick,
+    territories,
+    myOwnerId,
+    runPath,
+    livePreviewGeom,
+    darkMap,
+  };
 
   const syncGeoJson = () => {
     const map = mapRef.current;
     if (!map || !loadedRef.current) return;
-    const { territories: curTerr, myOwnerId: curOwner, runPath: curPath } = propsRef.current;
+    const {
+      territories: curTerr,
+      myOwnerId: curOwner,
+      runPath: curPath,
+      livePreviewGeom: curPreview,
+    } = propsRef.current;
 
-    const hexSrc = map.getSource('hex-territories');
-    if (hexSrc) {
-      hexSrc.setData(territoriesToGeoJson(curTerr, curOwner));
+    const polySrc = map.getSource('poly-territories');
+    if (polySrc) {
+      polySrc.setData(polygonsToGeoJson(curTerr, curOwner));
+    }
+
+    const previewSrc = map.getSource('live-preview');
+    if (previewSrc) {
+      previewSrc.setData(
+        curPreview
+          ? {
+              type: 'FeatureCollection',
+              features: [{ type: 'Feature', properties: {}, geometry: curPreview }],
+            }
+          : { type: 'FeatureCollection', features: [] }
+      );
     }
 
     const trailSrc = map.getSource('run-trail');
@@ -86,48 +137,75 @@ export default function HexRunMap({
 
     map.on('load', () => {
       loadedRef.current = true;
+      applyMapTheme(map, propsRef.current.darkMap);
 
-      map.addSource('hex-territories', {
+      // 1. Organic Polygon Territories
+      map.addSource('poly-territories', {
         type: 'geojson',
-        data: territoriesToGeoJson(propsRef.current.territories, propsRef.current.myOwnerId),
+        data: polygonsToGeoJson(propsRef.current.territories, propsRef.current.myOwnerId),
       });
 
       map.addLayer({
-        id: 'hex-territories-fill',
+        id: 'poly-territories-fill',
         type: 'fill',
-        source: 'hex-territories',
+        source: 'poly-territories',
         paint: {
-          'fill-color': [
-            'case',
-            ['==', ['get', 'isMine'], 1],
-            '#10b981',
-            '#f43f5e',
-          ],
+          'fill-color': ['get', 'color'],
           'fill-opacity': [
             'case',
             ['==', ['get', 'isMine'], 1],
             0.44,
-            0.35,
+            0.34,
           ],
         },
       });
 
       map.addLayer({
-        id: 'hex-territories-outline',
+        id: 'poly-territories-outline',
         type: 'line',
-        source: 'hex-territories',
+        source: 'poly-territories',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
-          'line-color': [
+          'line-color': ['get', 'color'],
+          'line-width': [
             'case',
             ['==', ['get', 'isMine'], 1],
-            '#34d399',
-            '#fb7185',
+            3.2,
+            2.4,
           ],
-          'line-width': 2.4,
+          'line-opacity': 0.96,
+        },
+      });
+
+      // 2. Live Drawing Shape Preview while Running
+      map.addSource('live-preview', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] },
+      });
+
+      map.addLayer({
+        id: 'live-preview-fill',
+        type: 'fill',
+        source: 'live-preview',
+        paint: {
+          'fill-color': '#34d399',
+          'fill-opacity': 0.24,
+        },
+      });
+
+      map.addLayer({
+        id: 'live-preview-outline',
+        type: 'line',
+        source: 'live-preview',
+        paint: {
+          'line-color': '#6ee7b7',
+          'line-width': 2.5,
+          'line-dasharray': [3, 2],
           'line-opacity': 0.95,
         },
       });
 
+      // 3. Glowing Run Trail
       map.addSource('run-trail', {
         type: 'geojson',
         data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } },
@@ -157,17 +235,15 @@ export default function HexRunMap({
         },
       });
 
-      // Click on a hexagon to inspect its owner!
-      map.on('click', 'hex-territories-fill', (e) => {
-        const { simMode: s, isRunning: r, onHexClick: cb, territories: curTerr } = propsRef.current;
-        if (s && r) return; // prioritize tap-to-jog while simulating
+      // Tap any polygon territory to inspect owner & exact m² area
+      map.on('click', 'poly-territories-fill', (e) => {
+        const { simMode: s, isRunning: r, onTerritoryClick: cb, territories: curTerr } = propsRef.current;
+        if (s && r) return;
         const feat = e.features?.[0];
         if (feat && cb) {
-          const hexId = feat.properties.id;
-          const info = curTerr[hexId];
-          if (info) {
-            cb({ hexId, ...info });
-          }
+          const terrId = feat.properties.id;
+          const info = (curTerr || []).find((t) => t.id === terrId);
+          if (info) cb(info);
         }
       });
 
@@ -208,7 +284,7 @@ export default function HexRunMap({
 
   useEffect(() => {
     syncGeoJson();
-  }, [territories, myOwnerId, runPath]);
+  }, [territories, myOwnerId, runPath, livePreviewGeom]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -268,18 +344,9 @@ export default function HexRunMap({
     }
   }, [position, followUser]);
 
-  // Apply sleek INTVL/Strava dark-mode tint to OSM raster tiles cleanly via MapLibre paint!
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !loadedRef.current) return;
-    if (darkMap) {
-      map.setPaintProperty('osm-tiles', 'raster-saturation', -0.65);
-      map.setPaintProperty('osm-tiles', 'raster-brightness-max', 0.42);
-      map.setPaintProperty('osm-tiles', 'raster-contrast', 0.25);
-    } else {
-      map.setPaintProperty('osm-tiles', 'raster-saturation', 0);
-      map.setPaintProperty('osm-tiles', 'raster-brightness-max', 1);
-      map.setPaintProperty('osm-tiles', 'raster-contrast', 0);
+    if (mapRef.current && loadedRef.current) {
+      applyMapTheme(mapRef.current, darkMap);
     }
   }, [darkMap]);
 
