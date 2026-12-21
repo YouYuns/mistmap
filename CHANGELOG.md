@@ -2,6 +2,15 @@
 
 루프런(LOOPRUN)의 버전별 주요 업데이트 및 트러블슈팅 이력입니다.
 
+## [v2.4] - 2026-12-21
+### Added (Commercial Running App Polish — INTVL · NRC · Strava · 런데이 · WillU Benchmark)
+- **첫 방문 3단계 온보딩 가이드 (`src/components/OnboardingModal.jsx`)**: 도형 점령 · 영토 탈취 · 주간 20인 리그 규칙을 깔끔한 3장 카드로 안내 (설정에서 언제든 다시 보기 가능)
+- **러닝 시작 3-2-1 카운트다운 (Nike Run Club / 런데이 방식)**: 야외 러닝 시작 전 준비 시간을 주는 풀스크린 글래스 카운트다운 (`바로 시작` / `취소` 지원, 실내 테스트 모드 시 생략)
+- **한국어 음성 코치 (`src/geo/voiceCoach.js`)**: Web Speech API(`ko-KR`) 기반으로 러닝 시작 · 1km 돌파 · 목표 달성 · 출발지 복귀 · 속도 초과 · 완료 시 실시간 음성 피드백 (HUD 및 설정에서 원탭 음소거)
+- **주간 7일 러닝 리포트 & 스트릭 · PB (`src/geo/runStats.js`)**: 기록 시트에 최근 7일 일별 막대 차트, 연속 러닝 일수(`N일 연속`), 개인 최고 기록(최장 거리 · 최대 단일 영토 · 총 횟수) 추가
+- **주간 리그 라이벌 영토 1-Tap 이동 (`flyToRivalTerritory`)**: 리그 순위표에서 주변 라이벌을 탭하면 해당 영토로 지도가 부드럽게 날아가 공략 코스를 바로 확인 가능
+- **실전 러닝 편의 보완**: 러닝 중 화면 꺼짐 방지(`navigator.wakeLock`), 러너 닉네임 커스텀, 안드로이드 상/하단 노치·내비게이션 바 `safe-area-inset` 대응
+
 ## [v2.3] - 2026-12-17
 ### Rebranded (루프런 · LOOPRUN 네이밍 & 전용 러닝 앱 아이콘 적용)
 - **브랜드 리네이밍 (`MISTMAP → 루프런 / LOOPRUN`)**:

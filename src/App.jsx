@@ -5,6 +5,7 @@ import {
   ArrowDown,
   ArrowUp,
   Award,
+  BookOpen,
   CheckCircle2,
   ChevronRight,
   Clock,
@@ -18,6 +19,7 @@ import {
   LogOut,
   MapPin,
   Moon,
+  Navigation,
   Pause,
   Play,
   ShieldCheck,
@@ -28,9 +30,12 @@ import {
   Trash2,
   Trophy,
   User,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import HexRunMap from './components/HexRunMap';
+import OnboardingModal from './components/OnboardingModal';
 import { fetchKoreanPlaceName, haversineMeters } from './geo/fogStore';
 import {
   buildPolygonFromRunPath,
@@ -40,6 +45,12 @@ import {
   MY_TERRITORY_COLOR,
   previewPolygonFromRunPath,
 } from './geo/polygonTurf';
+import {
+  computePersonalBests,
+  computeRunningStreak,
+  computeWeeklyChart,
+  getTerritoryCenter,
+} from './geo/runStats';
 import {
   buildWeeklyLeagueStandings,
   createWeeklyLeagueRivals,
@@ -57,6 +68,7 @@ import {
 } from './geo/runGuard';
 import { downloadRunShareCard } from './geo/shareCard';
 import { fogSound } from './geo/sound';
+import { voiceCoach } from './geo/voiceCoach';
 import {
   broadcastRunnerPresence,
   fetchWeeklyPolygonTerritories,
@@ -72,6 +84,8 @@ const DEFAULT_POS = { lat: 37.5445, lng: 127.056 };
 const POLY_STORE_KEY = 'mistmap_poly_territories_v3';
 const RUNS_KEY = 'mistmap_poly_runs_v2';
 const LOCAL_UID_KEY = 'hexrun_local_uid';
+const ONBOARD_KEY = 'looprun_onboarded_v1';
+const NICKNAME_KEY = 'looprun_nickname_v1';
 
 function getLocalUid() {
   let id = localStorage.getItem(LOCAL_UID_KEY);
@@ -119,18 +133,36 @@ export default function App() {
   const currentTier = LEAGUE_TIERS[0];
 
   const [user, setUser] = useState(null);
+  const [customNickname, setCustomNickname] = useState(() => {
+    try {
+      return localStorage.getItem(NICKNAME_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
   const myOwnerId = user?.id || getLocalUid();
-  const myOwnerName = user?.user_metadata?.name || user?.email?.split('@')[0] || '나';
+  const myOwnerName =
+    customNickname.trim() || user?.user_metadata?.name || user?.email?.split('@')[0] || '나';
+
+  const [showOnboarding, setShowOnboarding] = useState(() => {
+    try {
+      return !localStorage.getItem(ONBOARD_KEY);
+    } catch {
+      return false;
+    }
+  });
 
   const [territories, setTerritories] = useState(() => loadWeeklyTerritories(weekKey));
   const [runHistory, setRunHistory] = useState(() => loadRunHistory());
   const [position, setPosition] = useState(DEFAULT_POS);
   const [placeName, setPlaceName] = useState('위치 확인 중');
-  const [darkMap, setDarkMap] = useState(false); // Bright clean WillU default!
+  const [darkMap, setDarkMap] = useState(false);
   const [followUser, setFollowUser] = useState(true);
+  const [voiceEnabled, setVoiceEnabled] = useState(() => voiceCoach.enabled);
   const [toast, setToast] = useState(null);
 
-  // Active running session state
+  // Countdown + Active running session state
+  const [countdownSec, setCountdownSec] = useState(0);
   const [isRunning, setIsRunning] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
@@ -157,6 +189,7 @@ export default function App() {
   const mapRef = useRef(null);
   const realtimeChannelRef = useRef(null);
   const watchIdRef = useRef(null);
+  const wakeLockRef = useRef(null);
   const lastFixRef = useRef({ lat: DEFAULT_POS.lat, lng: DEFAULT_POS.lng, t: Date.now() });
   const lastGeoRef = useRef({ lat: DEFAULT_POS.lat, lng: DEFAULT_POS.lng });
   const runPathRef = useRef([]);
@@ -164,6 +197,7 @@ export default function App() {
   const lastKmAnnouncedRef = useRef(0);
   const goalReachedRef = useRef(false);
   const loopHintShownRef = useRef(false);
+  const lastOverspeedSpokenRef = useRef(0);
   const hasSeededAtUserLocRef = useRef(false);
   const simAnimRef = useRef(null);
   const pausedRef = useRef(false);
@@ -176,6 +210,58 @@ export default function App() {
       setToast((cur) => (cur === msg ? null : cur));
     }, 2600);
   };
+
+  const finishOnboarding = () => {
+    try {
+      localStorage.setItem(ONBOARD_KEY, '1');
+    } catch {}
+    setShowOnboarding(false);
+  };
+
+  const toggleVoiceCoach = () => {
+    const next = !voiceEnabled;
+    setVoiceEnabled(next);
+    voiceCoach.setEnabled(next);
+    showToast(next ? '음성 코치가 켜졌습니다' : '음성 코치가 꺼졌습니다');
+  };
+
+  const handleNicknameChange = (val) => {
+    const trimmed = val.slice(0, 12);
+    setCustomNickname(trimmed);
+    try {
+      localStorage.setItem(NICKNAME_KEY, trimmed);
+    } catch {}
+  };
+
+  // Screen Wake Lock while actively running
+  useEffect(() => {
+    let active = true;
+    const acquireLock = async () => {
+      try {
+        if ('wakeLock' in navigator && isRunning && !isPaused) {
+          const sentinel = await navigator.wakeLock.request('screen');
+          if (active) wakeLockRef.current = sentinel;
+          else sentinel.release();
+        }
+      } catch {
+        // ignore if unsupported or battery saver blocks wakeLock
+      }
+    };
+    const releaseLock = () => {
+      try {
+        wakeLockRef.current?.release();
+        wakeLockRef.current = null;
+      } catch {}
+    };
+
+    if (isRunning && !isPaused) acquireLock();
+    else releaseLock();
+
+    return () => {
+      active = false;
+      releaseLock();
+    };
+  }, [isRunning, isPaused]);
 
   useEffect(() => {
     try {
@@ -289,6 +375,10 @@ export default function App() {
     if (!guard.allowed) {
       if (guard.status === 'OVERSPEED') {
         showToast(`${Math.round(speedKmh)}km/h 속도 초과 — 차량·자전거 차단`);
+        if (now - lastOverspeedSpokenRef.current > 10000) {
+          lastOverspeedSpokenRef.current = now;
+          voiceCoach.speak('속도가 너무 빠릅니다. 러닝 속도로 뛰어주세요.');
+        }
       }
       return;
     }
@@ -302,12 +392,15 @@ export default function App() {
     if (completedKm > lastKmAnnouncedRef.current) {
       lastKmAnnouncedRef.current = completedKm;
       fogSound.chest();
-      showToast(`${completedKm}km 돌파 · 페이스 ${formatPace(speedKmh)}/km`);
+      const paceStr = formatPace(speedKmh);
+      showToast(`${completedKm}km 돌파 · 페이스 ${paceStr}/km`);
+      voiceCoach.speak(`${completedKm}킬로미터 돌파했습니다.`);
     }
     if (!goalReachedRef.current && nextDist >= goalKm * 1000) {
       goalReachedRef.current = true;
       fogSound.chest();
       showToast(`오늘 목표 ${goalKm}km 달성`);
+      voiceCoach.speak(`오늘 목표 ${goalKm}킬로미터를 달성했습니다!`);
     }
 
     const nextPath = [...runPathRef.current, { lat, lng }];
@@ -323,10 +416,11 @@ export default function App() {
       loopHintShownRef.current = true;
       fogSound.chest();
       showToast('출발지 도착 — 종료 시 그린 도형이 영토로 확정됩니다');
+      voiceCoach.speak('출발지에 도착했습니다. 종료하면 영토가 확정됩니다.');
     }
   };
 
-  const startRun = () => {
+  const beginRunTracking = () => {
     fogSound.ensure();
     fogSound.chest();
     setSelectedTerritory(null);
@@ -352,6 +446,8 @@ export default function App() {
       showToast('실내 테스트 시작 — 지도를 3~4곳 탭해 도형을 그려보세요');
       return;
     }
+
+    voiceCoach.speak('러닝을 시작합니다. 한 바퀴 도형을 그려보세요.');
 
     if (!navigator.geolocation) {
       showToast('GPS를 지원하지 않는 기기입니다 (설정에서 테스트 모드 사용 가능)');
@@ -407,10 +503,47 @@ export default function App() {
     startWatch(true);
   };
 
+  // Trigger 3-2-1 athletic countdown for real runs (skip countdown in indoor simMode)
+  const triggerStartRun = () => {
+    fogSound.ensure();
+    if (simMode) {
+      beginRunTracking();
+      return;
+    }
+    setCountdownSec(3);
+    fogSound.reveal();
+  };
+
+  useEffect(() => {
+    if (countdownSec <= 0) return;
+    const t = setTimeout(() => {
+      if (countdownSec === 1) {
+        setCountdownSec(0);
+        beginRunTracking();
+      } else {
+        fogSound.reveal();
+        setCountdownSec((c) => c - 1);
+      }
+    }, 850);
+    return () => clearTimeout(t);
+  }, [countdownSec]);
+
   const leagueStandings = useMemo(
     () => buildWeeklyLeagueStandings(territories, myOwnerId, myOwnerName, leagueRivals),
     [territories, myOwnerId, myOwnerName, leagueRivals]
   );
+
+  const territoryByOwnerId = useMemo(() => {
+    const map = new Map();
+    for (const t of territories) {
+      if (!t?.ownerId || !t?.geometry) continue;
+      const prev = map.get(t.ownerId);
+      if (!prev || (t.areaM2 || 0) > (prev.areaM2 || 0)) {
+        map.set(t.ownerId, t);
+      }
+    }
+    return map;
+  }, [territories]);
 
   const myAreaM2 = useMemo(
     () =>
@@ -423,6 +556,23 @@ export default function App() {
   const myRank = leagueStandings.findIndex((r) => r.isMe) + 1;
   const fifthPlaceArea = leagueStandings[PROMOTE_CUTOFF - 1]?.areaM2 || 0;
   const areaToPromote = myRank > PROMOTE_CUTOFF ? Math.max(0, fifthPlaceArea - myAreaM2 + 100) : 0;
+
+  const flyToRivalTerritory = (row) => {
+    const terr = territoryByOwnerId.get(row.id);
+    if (!terr) return;
+    const center = getTerritoryCenter(terr.geometry);
+    if (!center) return;
+    setShowLeague(false);
+    setFollowUser(false);
+    setSelectedTerritory(terr);
+    mapRef.current?.flyTo({
+      center: [center.lng, center.lat],
+      zoom: 15.6,
+      duration: 900,
+      essential: true,
+    });
+    showToast(`${row.name}님의 영토로 이동했습니다`);
+  };
 
   const stopRun = () => {
     if (watchIdRef.current !== null) {
@@ -469,6 +619,7 @@ export default function App() {
         insertPolygonTerritory(result.newTerritory);
       }
       fogSound.chest();
+      voiceCoach.speak('러닝 완료! 새로운 영토가 확정되었습니다.');
     }
 
     setIsRunning(false);
@@ -590,6 +741,9 @@ export default function App() {
     () => runHistory.reduce((acc, r) => acc + (r.distanceKm || 0), 0),
     [runHistory]
   );
+  const weeklyChart = useMemo(() => computeWeeklyChart(runHistory), [runHistory]);
+  const runningStreak = useMemo(() => computeRunningStreak(runHistory), [runHistory]);
+  const personalBests = useMemo(() => computePersonalBests(runHistory), [runHistory]);
 
   const speedGuard = classifyRunSpeed(liveSpeedKmh);
   const goalPct = Math.min(100, (runDistanceM / (goalKm * 1000)) * 100);
@@ -616,8 +770,11 @@ export default function App() {
         mapRefOut={mapRef}
       />
 
-      {/* CLEAN WILLU-STYLE FLOATING WHITE HEADER */}
-      <header className="fixed top-4 left-4 right-4 max-w-[440px] mx-auto flex items-center justify-between gap-2.5 z-[500] pointer-events-none">
+      {/* CLEAN WILLU-STYLE FLOATING WHITE HEADER (safe-area aware) */}
+      <header
+        className="fixed left-4 right-4 max-w-[440px] mx-auto flex items-center justify-between gap-2.5 z-[500] pointer-events-none"
+        style={{ top: 'max(16px, env(safe-area-inset-top))' }}
+      >
         <button
           onClick={() => setShowLeague(true)}
           className="pointer-events-auto group flex items-center gap-3 px-3.5 py-2.5 rounded-[22px] bg-white/95 backdrop-blur-xl border border-[#191F28]/[0.06] shadow-[0_8px_28px_rgba(25,31,40,0.09)] active:scale-[0.98] transition min-w-0"
@@ -669,14 +826,20 @@ export default function App() {
 
       {/* CLEAN TOAST */}
       {toast && (
-        <div className="fixed top-[80px] left-1/2 -translate-x-1/2 px-4 py-2.5 rounded-full bg-[#191F28]/92 backdrop-blur-xl text-white text-xs font-medium shadow-[0_12px_32px_rgba(25,31,40,0.22)] z-[650] max-w-[88vw] text-center">
+        <div
+          className="fixed left-1/2 -translate-x-1/2 px-4 py-2.5 rounded-full bg-[#191F28]/92 backdrop-blur-xl text-white text-xs font-medium shadow-[0_12px_32px_rgba(25,31,40,0.22)] z-[650] max-w-[88vw] text-center"
+          style={{ top: 'calc(max(16px, env(safe-area-inset-top)) + 64px)' }}
+        >
           {toast}
         </div>
       )}
 
       {/* POLYGON INSPECTOR CARD */}
       {selectedTerritory && !isRunning && (
-        <div className="fixed top-[84px] left-1/2 -translate-x-1/2 w-[calc(100%-32px)] max-w-[360px] rounded-[22px] bg-white/96 backdrop-blur-xl border border-[#191F28]/[0.07] px-4 py-3.5 shadow-[0_14px_36px_rgba(25,31,40,0.14)] z-[550] flex items-center justify-between gap-3">
+        <div
+          className="fixed left-1/2 -translate-x-1/2 w-[calc(100%-32px)] max-w-[360px] rounded-[22px] bg-white/96 backdrop-blur-xl border border-[#191F28]/[0.07] px-4 py-3.5 shadow-[0_14px_36px_rgba(25,31,40,0.14)] z-[550] flex items-center justify-between gap-3"
+          style={{ top: 'calc(max(16px, env(safe-area-inset-top)) + 68px)' }}
+        >
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span
@@ -690,7 +853,7 @@ export default function App() {
               />
               <span className="text-[13px] font-bold text-[#191F28] truncate">
                 {selectedTerritory.ownerId === myOwnerId
-                  ? '내 영토'
+                  ? `${myOwnerName}의 영토`
                   : `${selectedTerritory.ownerName}의 영토`}
               </span>
               <span className="text-xs font-bold text-[#6C5CE7] tabular-nums">
@@ -718,18 +881,22 @@ export default function App() {
       {/* RECENTER BUTTON */}
       <button
         onClick={() => findMyLocationOnce(false)}
-        className={`fixed right-4 bottom-44 w-11 h-11 rounded-2xl bg-white/95 backdrop-blur-xl border flex items-center justify-center shadow-[0_8px_24px_rgba(25,31,40,0.1)] active:scale-92 transition z-[500] ${
+        className={`fixed right-4 w-11 h-11 rounded-2xl bg-white/95 backdrop-blur-xl border flex items-center justify-center shadow-[0_8px_24px_rgba(25,31,40,0.1)] active:scale-92 transition z-[500] ${
           followUser
             ? 'border-[#6C5CE7]/40 text-[#6C5CE7]'
             : 'border-[#191F28]/[0.07] text-[#4E5968]'
         }`}
+        style={{ bottom: 'calc(max(20px, env(safe-area-inset-bottom)) + 156px)' }}
         title="내 위치로"
       >
         <LocateFixed className="w-[18px] h-[18px]" />
       </button>
 
       {/* BOTTOM WILLU-STYLE WHITE CARD DOCK / RUNNING HUD */}
-      <footer className="fixed bottom-5 left-4 right-4 max-w-[440px] mx-auto z-[500]">
+      <footer
+        className="fixed left-4 right-4 max-w-[440px] mx-auto z-[500]"
+        style={{ bottom: 'max(20px, env(safe-area-inset-bottom))' }}
+      >
         {!isRunning ? (
           <div className="space-y-2.5">
             {/* Goal Segmented Pill + Active Test Badge */}
@@ -772,7 +939,7 @@ export default function App() {
               </button>
 
               <button
-                onClick={startRun}
+                onClick={triggerStartRun}
                 className="flex-1 h-13 rounded-[20px] bg-[#6C5CE7] hover:bg-[#5B4CE6] text-white font-bold text-[15px] tracking-tight shadow-[0_8px_22px_rgba(108,92,231,0.32)] active:scale-[0.98] transition flex items-center justify-center gap-2"
               >
                 <Play className="w-4 h-4 fill-white" />
@@ -790,8 +957,8 @@ export default function App() {
           </div>
         ) : (
           <div className="space-y-2.5">
-            {/* Status Pill */}
-            <div className="flex justify-center">
+            {/* Status Pill + Quick Audio Coach Mute */}
+            <div className="flex items-center justify-center gap-1.5">
               {loopReady && !isPaused ? (
                 <div className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-bold bg-[#6C5CE7] text-white shadow-[0_8px_24px_rgba(108,92,231,0.38)]">
                   <CheckCircle2 className="w-3.5 h-3.5" />
@@ -821,6 +988,14 @@ export default function App() {
                   </span>
                 </div>
               )}
+
+              <button
+                onClick={toggleVoiceCoach}
+                className="w-8 h-8 rounded-full bg-white/95 border border-[#191F28]/[0.08] text-[#4E5968] flex items-center justify-center shadow-sm active:scale-90"
+                title="음성 코치 전환"
+              >
+                {voiceEnabled ? <Volume2 className="w-3.5 h-3.5 text-[#6C5CE7]" /> : <VolumeX className="w-3.5 h-3.5 text-[#8B95A1]" />}
+              </button>
             </div>
 
             {/* Clean White Telemetry Card */}
@@ -920,7 +1095,42 @@ export default function App() {
         )}
       </footer>
 
-      {/* WEEKLY 20-RUNNER LEAGUE SHEET (WillU Clean White Card) */}
+      {/* 3-2-1 ATHLETIC COUNTDOWN OVERLAY (Nike Run Club / 런데이 Style) */}
+      {countdownSec > 0 && (
+        <div className="fixed inset-0 z-[850] bg-white/92 backdrop-blur-xl flex flex-col items-center justify-center p-6">
+          <div className="text-xs font-extrabold tracking-[0.2em] text-[#6C5CE7] uppercase mb-3">
+            GET READY
+          </div>
+          <div className="text-[116px] font-black text-[#191F28] leading-none tabular-nums tracking-tighter">
+            {countdownSec}
+          </div>
+          <p className="text-sm font-medium text-[#6B7684] mt-4">
+            한 바퀴 도형을 그려 내 영토를 만들어보세요
+          </p>
+          <div className="flex items-center gap-2.5 mt-10">
+            <button
+              onClick={() => setCountdownSec(0)}
+              className="px-5 py-2.5 rounded-full bg-[#F2F4F6] text-[#4E5968] text-xs font-bold"
+            >
+              취소
+            </button>
+            <button
+              onClick={() => {
+                setCountdownSec(0);
+                beginRunTracking();
+              }}
+              className="px-6 py-2.5 rounded-full bg-[#6C5CE7] text-white text-xs font-bold shadow-[0_6px_18px_rgba(108,92,231,0.32)]"
+            >
+              바로 시작
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* FIRST-VISIT ONBOARDING MODAL */}
+      {showOnboarding && <OnboardingModal onFinish={finishOnboarding} />}
+
+      {/* WEEKLY 20-RUNNER LEAGUE SHEET (Tap nearby rival to fly to their turf!) */}
       {showLeague && (
         <div
           className="fixed inset-0 z-[700] bg-[#191F28]/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
@@ -979,6 +1189,7 @@ export default function App() {
                 const rank = idx + 1;
                 const showPromoteDivider = rank === PROMOTE_CUTOFF + 1;
                 const showDemoteDivider = rank === DEMOTE_START;
+                const hasMapTurf = !row.isMe && territoryByOwnerId.has(row.id);
 
                 return (
                   <React.Fragment key={row.id}>
@@ -1000,11 +1211,16 @@ export default function App() {
                         <div className="h-px flex-1 bg-[#FFE1E7]" />
                       </div>
                     )}
-                    <div
-                      className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl border ${
+                    <button
+                      type="button"
+                      disabled={!hasMapTurf}
+                      onClick={() => hasMapTurf && flyToRivalTerritory(row)}
+                      className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl border text-left transition ${
                         row.isMe
                           ? 'bg-[#F8F6FF] border-[#6C5CE7]/30'
-                          : 'bg-[#F9FAFB] border-transparent'
+                          : hasMapTurf
+                          ? 'bg-[#F9FAFB] border-transparent hover:bg-[#F3F0FF]/60 active:scale-[0.99]'
+                          : 'bg-[#F9FAFB] border-transparent opacity-90'
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
@@ -1037,10 +1253,15 @@ export default function App() {
                           {row.pace}
                         </span>
                       </div>
-                      <span className="text-xs font-bold text-[#191F28] tabular-nums shrink-0">
-                        {formatArea(row.areaM2)}
-                      </span>
-                    </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-xs font-bold text-[#191F28] tabular-nums">
+                          {formatArea(row.areaM2)}
+                        </span>
+                        {hasMapTurf && (
+                          <Navigation className="w-3.5 h-3.5 text-[#6C5CE7]" title="지도에서 영토 보기" />
+                        )}
+                      </div>
+                    </button>
                   </React.Fragment>
                 );
               })}
@@ -1049,20 +1270,20 @@ export default function App() {
         </div>
       )}
 
-      {/* RUN HISTORY SHEET */}
+      {/* RUN HISTORY + WEEKLY ACTIVITY REPORT SHEET */}
       {showHistory && (
         <div
           className="fixed inset-0 z-[700] bg-[#191F28]/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setShowHistory(false)}
         >
           <div
-            className="w-full max-w-[420px] max-h-[80dvh] flex flex-col rounded-t-[30px] sm:rounded-[30px] bg-white px-5 pt-3 pb-6 shadow-2xl"
+            className="w-full max-w-[420px] max-h-[85dvh] flex flex-col rounded-t-[30px] sm:rounded-[30px] bg-white px-5 pt-3 pb-6 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="w-10 h-1 rounded-full bg-[#E5E8EB] mx-auto mb-4" />
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h2 className="text-[18px] font-extrabold text-[#191F28] tracking-tight">러닝 기록</h2>
+                <h2 className="text-[18px] font-extrabold text-[#191F28] tracking-tight">러닝 리포트</h2>
                 <p className="text-xs text-[#6B7684] mt-0.5 tabular-nums">
                   누적 {totalRunKm.toFixed(2)} km · 주간 영토 {formatArea(myAreaM2)}
                 </p>
@@ -1075,43 +1296,116 @@ export default function App() {
               </button>
             </div>
 
-            {runHistory.length === 0 ? (
-              <div className="py-12 text-center text-xs text-[#8B95A1]">
-                아직 완료한 러닝 기록이 없습니다. 첫 도형을 그려보세요.
-              </div>
-            ) : (
-              <div className="space-y-2 overflow-y-auto flex-1 pr-1">
-                {runHistory.map((r) => (
-                  <div
-                    key={r.id}
-                    className="p-3.5 rounded-2xl bg-[#F7F8FA] flex items-center justify-between"
-                  >
-                    <div>
-                      <div className="text-[13px] font-bold text-[#191F28] tabular-nums">
-                        {r.distanceKm.toFixed(2)} km
-                        <span className="text-[#B0B8C1] font-normal mx-1.5">·</span>
-                        {r.avgPace}/km
-                      </div>
-                      <div className="text-[11px] text-[#6B7684] mt-0.5">
-                        {r.date} · {r.placeName} · {formatDuration(r.elapsedSec || 0)}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="px-2.5 py-1 rounded-lg bg-[#F3F0FF] text-[#6C5CE7] text-xs font-bold tabular-nums">
-                        +{formatArea(r.claimedAreaM2 || 0)}
-                      </span>
-                      <button
-                        onClick={() => downloadRunShareCard(r, myAreaM2, myRank)}
-                        className="w-8 h-8 rounded-xl bg-white border border-[#E5E8EB] text-[#4E5968] flex items-center justify-center active:scale-92"
-                        title="인증 카드 저장"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                      </button>
+            <div className="overflow-y-auto flex-1 pr-1 space-y-4">
+              {/* 7-Day Activity Bar Chart (Strava / Apple Fitness Style) */}
+              <div className="rounded-2xl bg-[#F7F8FA] p-4">
+                <div className="flex items-center justify-between mb-3">
+                  <div>
+                    <div className="text-[11px] font-bold text-[#8B95A1]">최근 7일 러닝</div>
+                    <div className="text-lg font-extrabold text-[#191F28] tabular-nums">
+                      {weeklyChart.weekTotalKm.toFixed(2)} km
                     </div>
                   </div>
-                ))}
+                  <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F3F0FF] text-[#6C5CE7] text-[11px] font-bold">
+                    <Flame className="w-3.5 h-3.5" />
+                    {runningStreak}일 연속
+                  </div>
+                </div>
+                <div className="grid grid-cols-7 gap-2 items-end h-20 pt-2">
+                  {weeklyChart.days.map((d) => {
+                    const heightPct = d.km > 0 ? Math.max(14, (d.km / weeklyChart.maxKm) * 100) : 8;
+                    return (
+                      <div key={d.key} className="flex flex-col items-center gap-1.5 h-full justify-end">
+                        <div className="w-full flex items-end justify-center flex-1">
+                          <div
+                            className={`w-full max-w-[20px] rounded-full transition-all ${
+                              d.km > 0
+                                ? d.isToday
+                                  ? 'bg-[#6C5CE7]'
+                                  : 'bg-[#6C5CE7]/45'
+                                : 'bg-[#E5E8EB]'
+                            }`}
+                            style={{ height: `${heightPct}%` }}
+                            title={`${d.km}km`}
+                          />
+                        </div>
+                        <span
+                          className={`text-[10px] font-bold ${
+                            d.isToday ? 'text-[#6C5CE7]' : 'text-[#8B95A1]'
+                          }`}
+                        >
+                          {d.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            )}
+
+              {/* Personal Best 3-Stat Strip */}
+              <div className="grid grid-cols-3 gap-2">
+                <div className="rounded-2xl bg-[#F7F8FA] p-3 text-center">
+                  <div className="text-[10px] font-semibold text-[#8B95A1]">최장 거리</div>
+                  <div className="text-sm font-extrabold text-[#191F28] tabular-nums mt-0.5">
+                    {personalBests.maxDistKm.toFixed(2)} km
+                  </div>
+                </div>
+                <div className="rounded-2xl bg-[#F8F6FF] p-3 text-center">
+                  <div className="text-[10px] font-semibold text-[#8B95A1]">최대 영토</div>
+                  <div className="text-sm font-extrabold text-[#6C5CE7] tabular-nums mt-0.5">
+                    {formatArea(personalBests.maxAreaM2)}
+                  </div>
+                </div>
+                <div className="rounded-2xl bg-[#F7F8FA] p-3 text-center">
+                  <div className="text-[10px] font-semibold text-[#8B95A1]">총 러닝</div>
+                  <div className="text-sm font-extrabold text-[#191F28] tabular-nums mt-0.5">
+                    {personalBests.totalRuns}회
+                  </div>
+                </div>
+              </div>
+
+              {/* Past Runs List */}
+              <div>
+                <div className="text-xs font-bold text-[#6B7684] mb-2">최근 기록</div>
+                {runHistory.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-[#8B95A1] rounded-2xl bg-[#F7F8FA]">
+                    아직 완료한 러닝 기록이 없습니다. 첫 도형을 그려보세요.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {runHistory.map((r) => (
+                      <div
+                        key={r.id}
+                        className="p-3.5 rounded-2xl bg-[#F7F8FA] flex items-center justify-between"
+                      >
+                        <div>
+                          <div className="text-[13px] font-bold text-[#191F28] tabular-nums">
+                            {r.distanceKm.toFixed(2)} km
+                            <span className="text-[#B0B8C1] font-normal mx-1.5">·</span>
+                            {r.avgPace}/km
+                          </div>
+                          <div className="text-[11px] text-[#6B7684] mt-0.5">
+                            {r.date} · {r.placeName} · {formatDuration(r.elapsedSec || 0)}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="px-2.5 py-1 rounded-lg bg-[#F3F0FF] text-[#6C5CE7] text-xs font-bold tabular-nums">
+                            +{formatArea(r.claimedAreaM2 || 0)}
+                          </span>
+                          <button
+                            onClick={() => downloadRunShareCard(r, myAreaM2, myRank)}
+                            className="w-8 h-8 rounded-xl bg-white border border-[#E5E8EB] text-[#4E5968] flex items-center justify-center active:scale-92"
+                            title="인증 카드 저장"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -1137,19 +1431,43 @@ export default function App() {
               </button>
             </div>
 
-            <div className="rounded-2xl bg-[#F8F6FF] p-4 mb-3 space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-[#6C5CE7]">
-                <ShieldCheck className="w-4 h-4" />
-                도형 땅따먹기 · 주간 리그 규칙
-              </div>
-              <ul className="text-xs text-[#4E5968] space-y-1.5 leading-relaxed">
-                <li>• 뛰어서 한 바퀴 도형을 그리면 안쪽 면적 전체가 내 영토</li>
-                <li>• 남의 영토를 겹쳐 그리면 겹친 조각만 잘라서 탈취</li>
-                <li>• 매주 월요일 리셋되는 동네 20인 리그 (TOP 5 승급)</li>
-                <li>• 차량·자전거·킥보드(20km/h↑)는 자동 차단</li>
-              </ul>
+            {/* Runner Nickname */}
+            <div className="rounded-2xl bg-[#F7F8FA] p-4 mb-3">
+              <label className="text-xs font-bold text-[#191F28] flex items-center gap-2 mb-2">
+                <User className="w-4 h-4 text-[#6C5CE7]" />
+                러너 닉네임
+              </label>
+              <input
+                type="text"
+                value={customNickname}
+                onChange={(e) => handleNicknameChange(e.target.value)}
+                placeholder="지도와 리그에 표시될 닉네임 (예: 성수러너)"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#E5E8EB] text-xs font-semibold text-[#191F28] placeholder:text-[#B0B8C1] focus:outline-none focus:border-[#6C5CE7]"
+              />
             </div>
 
+            {/* Voice Coach Toggle */}
+            <div className="rounded-2xl bg-[#F7F8FA] p-4 mb-3 flex items-center justify-between">
+              <div>
+                <div className="text-xs font-bold text-[#191F28] flex items-center gap-2">
+                  <Volume2 className="w-4 h-4 text-[#6C5CE7]" />
+                  한국어 음성 코치
+                </div>
+                <p className="text-[11px] text-[#6B7684] mt-0.5">
+                  1km 돌파 · 출발지 복귀 · 속도 초과를 음성으로 안내
+                </p>
+              </div>
+              <button
+                onClick={toggleVoiceCoach}
+                className={`px-3 py-1 rounded-full text-[11px] font-bold transition shrink-0 ${
+                  voiceEnabled ? 'bg-[#6C5CE7] text-white' : 'bg-[#E5E8EB] text-[#6B7684]'
+                }`}
+              >
+                {voiceEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
+
+            {/* Indoor Simulator */}
             <div className="rounded-2xl bg-[#F7F8FA] p-4 mb-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-[#191F28] flex items-center gap-2">
@@ -1193,6 +1511,7 @@ export default function App() {
               )}
             </div>
 
+            {/* Account Sync */}
             <div className="rounded-2xl bg-[#F7F8FA] p-4 mb-3">
               <div className="flex items-center gap-2 text-xs font-bold text-[#191F28] mb-3">
                 <Cloud className="w-4 h-4 text-[#6C5CE7]" />
@@ -1237,12 +1556,24 @@ export default function App() {
               )}
             </div>
 
-            <button
-              onClick={resetAll}
-              className="w-full py-3 rounded-2xl bg-[#FFF0F3] text-[#FF4769] text-xs font-bold flex items-center justify-center gap-1.5"
-            >
-              <Trash2 className="w-3.5 h-3.5" /> 이번 주 영토 및 기록 초기화
-            </button>
+            {/* Guide & Reset */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                onClick={() => {
+                  setShowSettings(false);
+                  setShowOnboarding(true);
+                }}
+                className="py-3 rounded-2xl bg-[#F3F0FF] text-[#6C5CE7] text-xs font-bold flex items-center justify-center gap-1.5"
+              >
+                <BookOpen className="w-3.5 h-3.5" /> 가이드 다시 보기
+              </button>
+              <button
+                onClick={resetAll}
+                className="py-3 rounded-2xl bg-[#FFF0F3] text-[#FF4769] text-xs font-bold flex items-center justify-center gap-1.5"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> 기록 초기화
+              </button>
+            </div>
           </div>
         </div>
       )}
