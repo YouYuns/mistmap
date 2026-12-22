@@ -746,9 +746,26 @@ export default function App() {
   const personalBests = useMemo(() => computePersonalBests(runHistory), [runHistory]);
 
   const speedGuard = classifyRunSpeed(liveSpeedKmh);
+  const paceZoneLabel =
+    liveSpeedKmh < 5.5
+      ? '워밍업'
+      : liveSpeedKmh < 9.5
+      ? '이지 조깅'
+      : liveSpeedKmh < 13.5
+      ? '템포런'
+      : '질주';
   const goalPct = Math.min(100, (runDistanceM / (goalKm * 1000)) * 100);
   const liveKcal = Math.round((runDistanceM / 1000) * 65);
   const timeLeftLabel = getLeagueTimeLeftLabel();
+
+  const predictedRankIfStolen = useMemo(() => {
+    if (!selectedTerritory || selectedTerritory.ownerId === myOwnerId) return null;
+    const projectedArea = myAreaM2 + (selectedTerritory.areaM2 || 0);
+    const higherCount = leagueStandings.filter(
+      (r) => !r.isMe && r.id !== selectedTerritory.ownerId && r.areaM2 > projectedArea
+    ).length;
+    return higherCount + 1;
+  }, [selectedTerritory, myOwnerId, myAreaM2, leagueStandings]);
 
   return (
     <div className="relative h-[100dvh] w-full bg-[#F2F4F7] overflow-hidden">
@@ -770,18 +787,20 @@ export default function App() {
         mapRefOut={mapRef}
       />
 
-      {/* CLEAN WILLU-STYLE FLOATING WHITE HEADER (safe-area aware) */}
+      {/* CLEAN WILLU x APPLE MAPS FLOATING HEADER (safe-area aware) */}
       <header
-        className="fixed left-4 right-4 max-w-[440px] mx-auto flex items-center justify-between gap-2.5 z-[500] pointer-events-none"
+        className="fixed left-4 right-4 max-w-[440px] mx-auto flex items-start justify-between gap-2.5 z-[500] pointer-events-none"
         style={{ top: 'max(16px, env(safe-area-inset-top))' }}
       >
         <button
           onClick={() => setShowLeague(true)}
-          className="pointer-events-auto group flex items-center gap-3 px-3.5 py-2.5 rounded-[22px] bg-white/95 backdrop-blur-xl border border-[#191F28]/[0.06] shadow-[0_8px_28px_rgba(25,31,40,0.09)] active:scale-[0.98] transition min-w-0"
+          className="pointer-events-auto group flex items-center gap-3 px-3 py-2.5 rounded-[22px] bg-white/95 backdrop-blur-xl border border-[#191F28]/[0.06] shadow-[0_8px_28px_rgba(25,31,40,0.09)] active:scale-[0.98] transition min-w-0"
         >
-          <div className="w-9 h-9 rounded-2xl bg-[#F3F0FF] flex items-center justify-center shrink-0">
-            <Award className="w-4 h-4 text-[#6C5CE7]" />
-          </div>
+          <img
+            src="/icon-192.png"
+            alt="LOOPRUN"
+            className="w-9 h-9 rounded-[12px] shadow-xs shrink-0"
+          />
           <div className="text-left min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="text-[14px] font-extrabold text-[#191F28] tabular-nums tracking-tight">
@@ -806,20 +825,30 @@ export default function App() {
           <ChevronRight className="w-4 h-4 text-[#B0B8C1] group-hover:text-[#6B7684] transition shrink-0" />
         </button>
 
-        <div className="pointer-events-auto flex items-center gap-2">
+        {/* Apple Maps Style Grouped Vertical Control Capsule (Theme · Recenter · Settings) */}
+        <div className="pointer-events-auto flex flex-col rounded-2xl bg-white/95 backdrop-blur-xl border border-[#191F28]/[0.07] shadow-[0_8px_28px_rgba(25,31,40,0.1)] divide-y divide-[#191F28]/[0.06] overflow-hidden">
+          <button
+            onClick={() => findMyLocationOnce(false)}
+            className={`w-10 h-10 flex items-center justify-center active:bg-[#F2F4F6] transition ${
+              followUser ? 'text-[#6C5CE7]' : 'text-[#4E5968]'
+            }`}
+            title="내 위치로"
+          >
+            <LocateFixed className="w-[17px] h-[17px]" />
+          </button>
           <button
             onClick={() => setDarkMap((v) => !v)}
-            className="w-11 h-11 rounded-2xl bg-white/95 backdrop-blur-xl border border-[#191F28]/[0.06] text-[#4E5968] flex items-center justify-center shadow-[0_8px_24px_rgba(25,31,40,0.08)] active:scale-92 transition"
+            className="w-10 h-10 text-[#4E5968] flex items-center justify-center active:bg-[#F2F4F6] transition"
             title="지도 테마 전환"
           >
-            {darkMap ? <Sun className="w-[18px] h-[18px]" /> : <Moon className="w-[18px] h-[18px]" />}
+            {darkMap ? <Sun className="w-[17px] h-[17px]" /> : <Moon className="w-[17px] h-[17px]" />}
           </button>
           <button
             onClick={() => setShowSettings(true)}
-            className="w-11 h-11 rounded-2xl bg-white/95 backdrop-blur-xl border border-[#191F28]/[0.06] text-[#4E5968] flex items-center justify-center shadow-[0_8px_24px_rgba(25,31,40,0.08)] active:scale-92 transition"
+            className="w-10 h-10 text-[#4E5968] flex items-center justify-center active:bg-[#F2F4F6] transition"
             title="설정"
           >
-            <SlidersHorizontal className="w-[18px] h-[18px]" />
+            <SlidersHorizontal className="w-[17px] h-[17px]" />
           </button>
         </div>
       </header>
@@ -864,9 +893,18 @@ export default function App() {
               </span>
             </div>
             <p className="text-[11px] text-[#6B7684] mt-1">
-              {selectedTerritory.ownerId === myOwnerId
-                ? '이번 주 리그 면적에 합산된 영토입니다.'
-                : '겹쳐서 한 바퀴 도형을 그리면 겹친 만큼 탈취할 수 있어요.'}
+              {selectedTerritory.ownerId === myOwnerId ? (
+                '이번 주 리그 면적에 합산된 영토입니다.'
+              ) : predictedRankIfStolen && predictedRankIfStolen < myRank ? (
+                <span>
+                  이 영토 탈취 시 예상 순위{' '}
+                  <strong className="text-[#6C5CE7]">
+                    #{myRank} → #{predictedRankIfStolen}
+                  </strong>
+                </span>
+              ) : (
+                '겹쳐서 한 바퀴 도형을 그리면 겹친 만큼 탈취할 수 있어요.'
+              )}
             </p>
           </div>
           <button
@@ -878,45 +916,15 @@ export default function App() {
         </div>
       )}
 
-      {/* RECENTER BUTTON */}
-      <button
-        onClick={() => findMyLocationOnce(false)}
-        className={`fixed right-4 w-11 h-11 rounded-2xl bg-white/95 backdrop-blur-xl border flex items-center justify-center shadow-[0_8px_24px_rgba(25,31,40,0.1)] active:scale-92 transition z-[500] ${
-          followUser
-            ? 'border-[#6C5CE7]/40 text-[#6C5CE7]'
-            : 'border-[#191F28]/[0.07] text-[#4E5968]'
-        }`}
-        style={{ bottom: 'calc(max(20px, env(safe-area-inset-bottom)) + 156px)' }}
-        title="내 위치로"
-      >
-        <LocateFixed className="w-[18px] h-[18px]" />
-      </button>
-
-      {/* BOTTOM WILLU-STYLE WHITE CARD DOCK / RUNNING HUD */}
+      {/* BOTTOM UNIFIED WILLU-STYLE CARD DOCK / RUNNING HUD */}
       <footer
         className="fixed left-4 right-4 max-w-[440px] mx-auto z-[500]"
         style={{ bottom: 'max(20px, env(safe-area-inset-bottom))' }}
       >
         {!isRunning ? (
-          <div className="space-y-2.5">
-            {/* Goal Segmented Pill + Active Test Badge */}
-            <div className="flex items-center justify-center gap-2 flex-wrap">
-              <div className="inline-flex items-center p-1 rounded-full bg-white/95 backdrop-blur-xl border border-[#191F28]/[0.06] shadow-[0_6px_20px_rgba(25,31,40,0.08)]">
-                {[3, 5, 10].map((km) => (
-                  <button
-                    key={km}
-                    onClick={() => setGoalKm(km)}
-                    className={`px-3.5 py-1 rounded-full text-[11px] font-bold tracking-tight transition ${
-                      goalKm === km
-                        ? 'bg-[#191F28] text-white shadow-xs'
-                        : 'text-[#6B7684] hover:text-[#191F28]'
-                    }`}
-                  >
-                    {km}K
-                  </button>
-                ))}
-              </div>
-              {simMode && (
+          <div className="space-y-2">
+            {simMode && (
+              <div className="flex justify-center">
                 <button
                   onClick={() => setSimMode(false)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F3F0FF] border border-[#6C5CE7]/25 text-[#6C5CE7] text-[11px] font-bold shadow-sm"
@@ -925,34 +933,55 @@ export default function App() {
                   테스트 모드 ({simSpeedKmh}km/h)
                   <X className="w-3 h-3 ml-0.5" />
                 </button>
-              )}
-            </div>
+              </div>
+            )}
 
-            {/* Clean White Floating Dock */}
-            <div className="flex items-center gap-2 p-2 rounded-[26px] bg-white/96 backdrop-blur-xl border border-[#191F28]/[0.06] shadow-[0_14px_40px_rgba(25,31,40,0.12)]">
-              <button
-                onClick={() => setShowLeague(true)}
-                className="w-14 h-13 rounded-[20px] bg-[#F7F8FA] hover:bg-[#EFF1F5] text-[#4E5968] flex flex-col items-center justify-center gap-0.5 active:scale-94 transition shrink-0"
-              >
-                <Trophy className="w-4 h-4 text-[#6C5CE7]" />
-                <span className="text-[10px] font-bold">리그</span>
-              </button>
+            {/* Unified Clean White Floating Dock (Goal + Start + League + History in ONE calm card) */}
+            <div className="p-2.5 rounded-[28px] bg-white/96 backdrop-blur-xl border border-[#191F28]/[0.06] shadow-[0_14px_42px_rgba(25,31,40,0.12)] space-y-2">
+              <div className="flex items-center justify-between px-1.5 pt-0.5">
+                <span className="text-[11px] font-bold text-[#8B95A1]">오늘 목표 거리</span>
+                <div className="inline-flex items-center p-0.5 rounded-full bg-[#F2F4F6]">
+                  {[3, 5, 10].map((km) => (
+                    <button
+                      key={km}
+                      onClick={() => setGoalKm(km)}
+                      className={`px-3 py-0.5 rounded-full text-[11px] font-bold tracking-tight transition ${
+                        goalKm === km
+                          ? 'bg-white text-[#191F28] shadow-xs'
+                          : 'text-[#6B7684] hover:text-[#191F28]'
+                      }`}
+                    >
+                      {km}K
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-              <button
-                onClick={triggerStartRun}
-                className="flex-1 h-13 rounded-[20px] bg-[#6C5CE7] hover:bg-[#5B4CE6] text-white font-bold text-[15px] tracking-tight shadow-[0_8px_22px_rgba(108,92,231,0.32)] active:scale-[0.98] transition flex items-center justify-center gap-2"
-              >
-                <Play className="w-4 h-4 fill-white" />
-                러닝 시작
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setShowLeague(true)}
+                  className="w-14 h-13 rounded-[20px] bg-[#F7F8FA] hover:bg-[#EFF1F5] text-[#4E5968] flex flex-col items-center justify-center gap-0.5 active:scale-94 transition shrink-0"
+                >
+                  <Trophy className="w-4 h-4 text-[#6C5CE7]" />
+                  <span className="text-[10px] font-bold">리그</span>
+                </button>
 
-              <button
-                onClick={() => setShowHistory(true)}
-                className="w-14 h-13 rounded-[20px] bg-[#F7F8FA] hover:bg-[#EFF1F5] text-[#4E5968] flex flex-col items-center justify-center gap-0.5 active:scale-94 transition shrink-0"
-              >
-                <History className="w-4 h-4 text-[#4E5968]" />
-                <span className="text-[10px] font-bold">기록</span>
-              </button>
+                <button
+                  onClick={triggerStartRun}
+                  className="flex-1 h-13 rounded-[20px] bg-[#6C5CE7] hover:bg-[#5B4CE6] text-white font-bold text-[15px] tracking-tight shadow-[0_8px_22px_rgba(108,92,231,0.3)] active:scale-[0.98] transition flex items-center justify-center gap-2"
+                >
+                  <Play className="w-4 h-4 fill-white" />
+                  러닝 시작
+                </button>
+
+                <button
+                  onClick={() => setShowHistory(true)}
+                  className="w-14 h-13 rounded-[20px] bg-[#F7F8FA] hover:bg-[#EFF1F5] text-[#4E5968] flex flex-col items-center justify-center gap-0.5 active:scale-94 transition shrink-0"
+                >
+                  <History className="w-4 h-4 text-[#4E5968]" />
+                  <span className="text-[10px] font-bold">기록</span>
+                </button>
+              </div>
             </div>
           </div>
         ) : (
@@ -984,6 +1013,8 @@ export default function App() {
                   <span className="tabular-nums">
                     {isPaused
                       ? '일시정지'
+                      : speedGuard.status === 'RUNNING'
+                      ? `${paceZoneLabel} · ${liveSpeedKmh.toFixed(1)} km/h`
                       : `${speedGuard.label} · ${liveSpeedKmh.toFixed(1)} km/h`}
                   </span>
                 </div>

@@ -39,9 +39,12 @@ export default function OnboardingModal({ onFinish }) {
       <div className="w-full max-w-[350px] rounded-[32px] bg-white p-7 shadow-2xl text-center">
         {/* Top bar */}
         <div className="flex items-center justify-between mb-6">
-          <span className="text-[11px] font-extrabold tracking-wider text-[#6C5CE7]">
-            LOOPRUN
-          </span>
+          <div className="flex items-center gap-2">
+            <img src="/icon-192.png" alt="LOOPRUN" className="w-6 h-6 rounded-lg shadow-xs" />
+            <span className="text-[12px] font-extrabold tracking-wider text-[#191F28]">
+              LOOPRUN
+            </span>
+          </div>
           <button
             onClick={onFinish}
             className="text-xs font-semibold text-[#8B95A1] hover:text-[#4E5968]"

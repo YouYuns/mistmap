@@ -2,6 +2,17 @@
 
 루프런(LOOPRUN)의 버전별 주요 업데이트 및 트러블슈팅 이력입니다.
 
+## [v2.5] - 2026-12-22
+### Upgraded (Bold Vector Brand Icon + Apple Maps Capsule + INTVL Takeover Preview)
+- **고해상도 벡터 브랜드 아이콘 전면 업그레이드 (`public/icon-*.png`, `android/.../mipmap-*`)**:
+  - 48dp 작은 안드로이드 홈 화면에서도 또렷하게 돋보이는 시그니처 바이올렛 그라데이션(`#7C6CF0 → #5B4CE6`) + 볼드 화이트 루프 트랙·러닝 화살표 + 코랄 시작 핀 아이콘으로 교체 (어댑티브 배경 `#6C5CE7` 통일)
+- **Apple Maps · WillU 스타일 UI 다이어트 (`src/App.jsx`)**:
+  - 지도에 흩어져 있던 3개 버튼(내 위치 · 테마 · 설정)을 우측 상단 **단일 수직 글래스 캡슐**로 통합
+  - 떠 있던 목표 거리(`3K/5K/10K`) 바를 하단 단일 화이트 카드 독 안으로 깔끔하게 합쳐 지도 시야를 30% 이상 넓힘
+- **INTVL 벤치마킹 — 라이벌 영토 탈취 시 예상 순위 상승 미리보기**:
+  - 지도에서 상대 영토를 탭하면 *"이 영토 탈취 시 예상 순위 #12 → #7"* 즉시 계산 표시
+- **Nike Run Club 스타일 실시간 페이스 존 표시**: 러닝 중 `워밍업 · 이지 조깅 · 템포런 · 질주` 존 실시간 안내
+
 ## [v2.4] - 2026-12-21
 ### Added (Commercial Running App Polish — INTVL · NRC · Strava · 런데이 · WillU Benchmark)
 - **첫 방문 3단계 온보딩 가이드 (`src/components/OnboardingModal.jsx`)**: 도형 점령 · 영토 탈취 · 주간 20인 리그 규칙을 깔끔한 3장 카드로 안내 (설정에서 언제든 다시 보기 가능)
