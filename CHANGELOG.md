@@ -2,6 +2,19 @@
 
 루프런(LOOPRUN)의 버전별 주요 업데이트 및 트러블슈팅 이력입니다.
 
+## [v2.6] - 2026-12-23
+### Polished (Real-World Runner Reliability & Retention)
+- **실전 GPS 정확도 필터 & 신호 강도 배지 (`src/geo/runGuard.js`, `src/App.jsx`)**:
+  - 야외 러닝 시 오차 `55m` 초과 GPS 튐 좌표를 자동 필터링해 도형 왜곡 방지 + 러닝 HUD에 실시간 GPS 신호 표시
+- **신호등 자동 일시정지 (Auto-Pause)**:
+  - 횡단보도·신호등 앞에서 6초 이상 정지하면 타이머가 자동 일시정지되고 다시 뛰는 순간 자동 재개 (설정에서 ON/OFF)
+- **1km 구간별 랩 타임(Splits) 기록**:
+  - 1km마다 정확한 구간 페이스를 기록해 러닝 완료 결과 카드에 `1K 5'32"` 형태로 표시
+- **실제 뛴 도형 실루엣이 그려지는 인증 카드 PNG (`src/geo/shareCard.js`)**:
+  - 고정 장식 도형 대신 사용자가 실제로 뛴 GPS 폴리곤 모양과 출발 핀을 인증 카드에 그대로 렌더링
+- **이번 주 러닝 챌린지 3종 (`src/geo/runStats.js`)**:
+  - 러닝 리포트 시트에 `첫 루프 완성 · 주간 10km · 이웃 영토 탈취` 주간 미션 진행률 바 추가
+
 ## [v2.5] - 2026-12-22
 ### Upgraded (Bold Vector Brand Icon + Apple Maps Capsule + INTVL Takeover Preview)
 - **고해상도 벡터 브랜드 아이콘 전면 업그레이드 (`public/icon-*.png`, `android/.../mipmap-*`)**:

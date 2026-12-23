@@ -83,3 +83,52 @@ export function getTerritoryCenter(geometry) {
     return null;
   }
 }
+
+export function sampleRunPath(path, maxPts = 42) {
+  if (!path || path.length <= maxPts) return path || [];
+  const step = (path.length - 1) / (maxPts - 1);
+  const out = [];
+  for (let i = 0; i < maxPts; i++) {
+    out.push(path[Math.round(i * step)]);
+  }
+  return out;
+}
+
+export function computeWeeklyMissions(runHistory, weekTotalKm) {
+  const list = runHistory || [];
+  const now = new Date();
+  const sevenDaysAgo = new Date(now);
+  sevenDaysAgo.setDate(now.getDate() - 6);
+  const minDateStr = sevenDaysAgo.toISOString().slice(0, 10);
+
+  const recentRuns = list.filter((r) => (r.date || '') >= minDateStr);
+  const loopRuns = recentRuns.filter((r) => r.shapeType === 'LOOP' || (r.claimedAreaM2 || 0) > 0).length;
+  const stolenRuns = recentRuns.filter((r) => (r.stolenAreaM2 || 0) > 0).length;
+
+  return [
+    {
+      id: 'first_loop',
+      title: '이번 주 영토 도형 완성',
+      progress: Math.min(1, loopRuns),
+      target: 1,
+      unit: '회',
+      done: loopRuns >= 1,
+    },
+    {
+      id: 'weekly_10k',
+      title: '주간 누적 10km 달리기',
+      progress: Math.min(10, Number((weekTotalKm || 0).toFixed(1))),
+      target: 10,
+      unit: 'km',
+      done: (weekTotalKm || 0) >= 10,
+    },
+    {
+      id: 'steal_turf',
+      title: '이웃 영토 탈취 성공',
+      progress: Math.min(1, stolenRuns),
+      target: 1,
+      unit: '회',
+      done: stolenRuns >= 1,
+    },
+  ];
+}

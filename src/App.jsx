@@ -49,7 +49,9 @@ import {
   computePersonalBests,
   computeRunningStreak,
   computeWeeklyChart,
+  computeWeeklyMissions,
   getTerritoryCenter,
+  sampleRunPath,
 } from './geo/runStats';
 import {
   buildWeeklyLeagueStandings,
@@ -62,9 +64,12 @@ import {
   seedRivalPolygonsAround,
 } from './geo/weeklyLeague';
 import {
+  classifyGpsSignal,
   classifyRunSpeed,
   formatDuration,
   formatPace,
+  formatPaceFromSec,
+  MAX_GPS_ACCURACY_M,
 } from './geo/runGuard';
 import { downloadRunShareCard } from './geo/shareCard';
 import { fogSound } from './geo/sound';
@@ -173,6 +178,9 @@ export default function App() {
   const [runElapsedSec, setRunElapsedSec] = useState(0);
   const [runDistanceM, setRunDistanceM] = useState(0);
   const [liveSpeedKmh, setLiveSpeedKmh] = useState(0);
+  const [gpsAccuracyM, setGpsAccuracyM] = useState(null);
+  const [autoPauseEnabled, setAutoPauseEnabled] = useState(true);
+  const [isAutoPaused, setIsAutoPaused] = useState(false);
 
   // Indoor testing simulator
   const [simMode, setSimMode] = useState(false);
@@ -194,6 +202,12 @@ export default function App() {
   const lastGeoRef = useRef({ lat: DEFAULT_POS.lat, lng: DEFAULT_POS.lng });
   const runPathRef = useRef([]);
   const runDistanceRef = useRef(0);
+  const runElapsedRef = useRef(0);
+  const splitsRef = useRef([]);
+  const lastSplitSecRef = useRef(0);
+  const stillSinceRef = useRef(null);
+  const autoPauseEnabledRef = useRef(true);
+  const simModeRef = useRef(false);
   const lastKmAnnouncedRef = useRef(0);
   const goalReachedRef = useRef(false);
   const loopHintShownRef = useRef(false);
@@ -203,6 +217,9 @@ export default function App() {
   const pausedRef = useRef(false);
 
   pausedRef.current = isPaused;
+  runElapsedRef.current = runElapsedSec;
+  autoPauseEnabledRef.current = autoPauseEnabled;
+  simModeRef.current = simMode;
 
   const showToast = (msg) => {
     setToast(msg);
@@ -333,12 +350,12 @@ export default function App() {
   }, [isRunning, isPaused, position.lat, position.lng, myOwnerName]);
 
   useEffect(() => {
-    if (!isRunning || isPaused) return;
+    if (!isRunning || isPaused || isAutoPaused) return;
     const timer = setInterval(() => {
       setRunElapsedSec((s) => s + 1);
     }, 1000);
     return () => clearInterval(timer);
-  }, [isRunning, isPaused]);
+  }, [isRunning, isPaused, isAutoPaused]);
 
   const maybeUpdatePlaceName = async (lat, lng, force = false) => {
     const d = haversineMeters(lastGeoRef.current.lat, lastGeoRef.current.lng, lat, lng);
@@ -358,13 +375,32 @@ export default function App() {
     });
   };
 
-  const processRunStep = (lat, lng, forcedSpeedKmh = null) => {
+  const processRunStep = (lat, lng, forcedSpeedKmh = null, accuracyM = null) => {
     if (pausedRef.current) return;
+    if (accuracyM !== null) {
+      setGpsAccuracyM(accuracyM);
+      // Filter out wild outdoor GPS spikes (>55m) during real runs so polygons stay razor-clean
+      if (forcedSpeedKmh === null && accuracyM > MAX_GPS_ACCURACY_M) return;
+    }
+
     const now = Date.now();
     const prev = lastFixRef.current;
     const distM = prev ? haversineMeters(prev.lat, prev.lng, lat, lng) : 0;
     const dtSec = Math.max(0.25, (now - prev.t) / 1000);
     const speedKmh = forcedSpeedKmh !== null ? forcedSpeedKmh : (distM / dtSec) * 3.6;
+
+    // Traffic-light Auto-Pause (only for real outdoor runs)
+    if (!simModeRef.current && autoPauseEnabledRef.current) {
+      if (speedKmh < 1.5) {
+        if (!stillSinceRef.current) stillSinceRef.current = now;
+        if (now - stillSinceRef.current >= 6000) {
+          setIsAutoPaused(true);
+        }
+      } else {
+        stillSinceRef.current = null;
+        setIsAutoPaused(false);
+      }
+    }
 
     lastFixRef.current = { lat, lng, t: now };
     setPosition({ lat, lng });
@@ -391,9 +427,14 @@ export default function App() {
     const completedKm = Math.floor(nextDist / 1000);
     if (completedKm > lastKmAnnouncedRef.current) {
       lastKmAnnouncedRef.current = completedKm;
+      const nowElapsed = runElapsedRef.current;
+      const splitSec = Math.max(120, nowElapsed - lastSplitSecRef.current);
+      lastSplitSecRef.current = nowElapsed;
+      const splitPace = formatPaceFromSec(splitSec);
+      splitsRef.current = [...splitsRef.current, { km: completedKm, pace: splitPace, elapsedSec: nowElapsed }];
+
       fogSound.chest();
-      const paceStr = formatPace(speedKmh);
-      showToast(`${completedKm}km 돌파 · 페이스 ${paceStr}/km`);
+      showToast(`${completedKm}km 돌파 · 구간 페이스 ${splitPace}/km`);
       voiceCoach.speak(`${completedKm}킬로미터 돌파했습니다.`);
     }
     if (!goalReachedRef.current && nextDist >= goalKm * 1000) {
@@ -426,10 +467,15 @@ export default function App() {
     setSelectedTerritory(null);
     setIsRunning(true);
     setIsPaused(false);
+    setIsAutoPaused(false);
     setConfirmStop(false);
     setRunElapsedSec(0);
     setRunDistanceM(0);
     runDistanceRef.current = 0;
+    runElapsedRef.current = 0;
+    splitsRef.current = [];
+    lastSplitSecRef.current = 0;
+    stillSinceRef.current = null;
     setLiveSpeedKmh(0);
     setLivePreview(null);
     setLoopReady(false);
@@ -458,8 +504,9 @@ export default function App() {
 
     let firstFix = true;
     const onPos = (pos) => {
-      const { latitude, longitude, speed } = pos.coords;
+      const { latitude, longitude, speed, accuracy } = pos.coords;
       const gpsSpeedKmh = typeof speed === 'number' && speed >= 0 ? speed * 3.6 : null;
+      if (typeof accuracy === 'number') setGpsAccuracyM(accuracy);
 
       if (firstFix) {
         firstFix = false;
@@ -471,7 +518,7 @@ export default function App() {
         maybeUpdatePlaceName(latitude, longitude, true);
         mapRef.current?.flyTo({ center: [longitude, latitude], zoom: 15.5, duration: 850 });
       } else {
-        processRunStep(latitude, longitude, gpsSpeedKmh);
+        processRunStep(latitude, longitude, gpsSpeedKmh, accuracy ?? null);
       }
     };
 
@@ -624,6 +671,7 @@ export default function App() {
 
     setIsRunning(false);
     setIsPaused(false);
+    setIsAutoPaused(false);
     setConfirmStop(false);
     setLiveSpeedKmh(0);
     setLivePreview(null);
@@ -646,6 +694,8 @@ export default function App() {
       prevRank,
       nextRank,
       tierName: currentTier.name,
+      splits: splitsRef.current,
+      path: sampleRunPath(runPathRef.current, 42),
     };
 
     if (distM >= 25 || claimedAreaM2 > 0) {
@@ -742,8 +792,13 @@ export default function App() {
     [runHistory]
   );
   const weeklyChart = useMemo(() => computeWeeklyChart(runHistory), [runHistory]);
+  const weeklyMissions = useMemo(
+    () => computeWeeklyMissions(runHistory, weeklyChart.weekTotalKm),
+    [runHistory, weeklyChart.weekTotalKm]
+  );
   const runningStreak = useMemo(() => computeRunningStreak(runHistory), [runHistory]);
   const personalBests = useMemo(() => computePersonalBests(runHistory), [runHistory]);
+  const gpsSignal = classifyGpsSignal(gpsAccuracyM);
 
   const speedGuard = classifyRunSpeed(liveSpeedKmh);
   const paceZoneLabel =
@@ -1013,10 +1068,22 @@ export default function App() {
                   <span className="tabular-nums">
                     {isPaused
                       ? '일시정지'
+                      : isAutoPaused
+                      ? '신호 대기 · 자동 일시정지'
                       : speedGuard.status === 'RUNNING'
                       ? `${paceZoneLabel} · ${liveSpeedKmh.toFixed(1)} km/h`
                       : `${speedGuard.label} · ${liveSpeedKmh.toFixed(1)} km/h`}
                   </span>
+                </div>
+              )}
+
+              {!simMode && (
+                <div className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white/95 border border-[#191F28]/[0.08] text-[10px] font-bold text-[#4E5968] shadow-sm">
+                  <span
+                    className="w-2 h-2 rounded-full"
+                    style={{ backgroundColor: gpsSignal.color }}
+                  />
+                  <span>{gpsSignal.level === 'GOOD' ? 'GPS' : gpsSignal.label}</span>
                 </div>
               )}
 
@@ -1395,6 +1462,45 @@ export default function App() {
                 </div>
               </div>
 
+              {/* Weekly Micro-Missions (3-Challenge Retention Card) */}
+              <div className="rounded-2xl bg-[#F7F8FA] p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-[#191F28]">이번 주 러닝 챌린지</span>
+                  <span className="text-[11px] font-bold text-[#6C5CE7]">
+                    {weeklyMissions.filter((m) => m.done).length} / {weeklyMissions.length} 완료
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {weeklyMissions.map((m) => {
+                    const pct = Math.min(100, Math.round((m.progress / m.target) * 100));
+                    return (
+                      <div key={m.id} className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span
+                            className={`font-semibold ${
+                              m.done ? 'text-[#6C5CE7]' : 'text-[#4E5968]'
+                            }`}
+                          >
+                            {m.done ? '✓ ' : ''}
+                            {m.title}
+                          </span>
+                          <span className="font-bold text-[#191F28] tabular-nums">
+                            {m.progress}/{m.target}
+                            {m.unit}
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-[#E5E8EB] overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-[#6C5CE7] transition-all"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Past Runs List */}
               <div>
                 <div className="text-xs font-bold text-[#6B7684] mb-2">최근 기록</div>
@@ -1477,25 +1583,47 @@ export default function App() {
               />
             </div>
 
-            {/* Voice Coach Toggle */}
-            <div className="rounded-2xl bg-[#F7F8FA] p-4 mb-3 flex items-center justify-between">
-              <div>
-                <div className="text-xs font-bold text-[#191F28] flex items-center gap-2">
-                  <Volume2 className="w-4 h-4 text-[#6C5CE7]" />
-                  한국어 음성 코치
+            {/* Voice Coach & Auto-Pause Toggles */}
+            <div className="rounded-2xl bg-[#F7F8FA] p-4 mb-3 space-y-3.5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-xs font-bold text-[#191F28] flex items-center gap-2">
+                    <Volume2 className="w-4 h-4 text-[#6C5CE7]" />
+                    한국어 음성 코치
+                  </div>
+                  <p className="text-[11px] text-[#6B7684] mt-0.5">
+                    1km 돌파 · 출발지 복귀 · 속도 초과를 음성 안내
+                  </p>
                 </div>
-                <p className="text-[11px] text-[#6B7684] mt-0.5">
-                  1km 돌파 · 출발지 복귀 · 속도 초과를 음성으로 안내
-                </p>
+                <button
+                  onClick={toggleVoiceCoach}
+                  className={`px-3 py-1 rounded-full text-[11px] font-bold transition shrink-0 ${
+                    voiceEnabled ? 'bg-[#6C5CE7] text-white' : 'bg-[#E5E8EB] text-[#6B7684]'
+                  }`}
+                >
+                  {voiceEnabled ? 'ON' : 'OFF'}
+                </button>
               </div>
-              <button
-                onClick={toggleVoiceCoach}
-                className={`px-3 py-1 rounded-full text-[11px] font-bold transition shrink-0 ${
-                  voiceEnabled ? 'bg-[#6C5CE7] text-white' : 'bg-[#E5E8EB] text-[#6B7684]'
-                }`}
-              >
-                {voiceEnabled ? 'ON' : 'OFF'}
-              </button>
+              <div className="h-px bg-[#E5E8EB]/80" />
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-xs font-bold text-[#191F28] flex items-center gap-2">
+                    <Pause className="w-4 h-4 text-[#6C5CE7]" />
+                    신호등 자동 일시정지
+                  </div>
+                  <p className="text-[11px] text-[#6B7684] mt-0.5">
+                    멈춰 서면 기록을 자동 정지하고 다시 뛰면 재개
+                  </p>
+                </div>
+                <button
+                  onClick={() => setAutoPauseEnabled((v) => !v)}
+                  className={`px-3 py-1 rounded-full text-[11px] font-bold transition shrink-0 ${
+                    autoPauseEnabled ? 'bg-[#6C5CE7] text-white' : 'bg-[#E5E8EB] text-[#6B7684]'
+                  }`}
+                >
+                  {autoPauseEnabled ? 'ON' : 'OFF'}
+                </button>
+              </div>
             </div>
 
             {/* Indoor Simulator */}
@@ -1679,6 +1807,24 @@ export default function App() {
                 <div className="text-[11px] text-[#6C5CE7] font-semibold">{currentTier.name}</div>
               </div>
             </div>
+
+            {runSummary.splits?.length > 0 && (
+              <div className="mb-4 rounded-2xl bg-[#F7F8FA] p-3 text-left">
+                <div className="text-[10px] font-bold text-[#8B95A1] uppercase tracking-wider mb-1.5">
+                  1KM SPLITS
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {runSummary.splits.map((s) => (
+                    <span
+                      key={s.km}
+                      className="px-2 py-1 rounded-lg bg-white border border-[#E5E8EB] text-[11px] font-bold text-[#191F28] tabular-nums"
+                    >
+                      {s.km}K <span className="text-[#6C5CE7] ml-0.5">{s.pace}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="space-y-2">
               <button
