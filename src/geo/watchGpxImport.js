@@ -1,7 +1,7 @@
 // LOOPRUN v2.7 — Watch & Strava GPX Importer (Galaxy Watch · Garmin · Apple Watch · Strava)
 // Parses GPX trackpoints, verifies running-only speed (anti-cheat), and returns clean run metrics + path.
 
-import { haversineMeters } from './fogStore';
+import { haversineMeters } from './geoUtils';
 import { formatPace, MAX_RUN_KMH, MIN_RUN_KMH } from './runGuard';
 
 export function parseWatchGpxText(gpxXmlText) {

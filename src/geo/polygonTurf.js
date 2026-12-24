@@ -8,7 +8,7 @@ import difference from '@turf/difference';
 import { feature, featureCollection, lineString, polygon } from '@turf/helpers';
 import simplify from '@turf/simplify';
 import unkinkPolygon from '@turf/unkink-polygon';
-import { haversineMeters } from './fogStore';
+import { haversineMeters } from './geoUtils';
 
 export const MY_TERRITORY_COLOR = '#6C5CE7'; // WillU Signature Violet-Indigo
 export const LOOP_CLOSE_HINT_M = 130;

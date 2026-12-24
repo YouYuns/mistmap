@@ -2,6 +2,17 @@
 
 루프런(LOOPRUN)의 버전별 주요 업데이트 및 트러블슈팅 이력입니다.
 
+## [v2.8] - 2026-12-24
+### Refactored & Documented (Portfolio-Grade Clean Architecture)
+- **컴포넌트 모듈화 리팩토링 (`src/App.jsx` → 4개 전용 컴포넌트 분리)**:
+  - 1,950줄이 넘던 `App.jsx`에서 `WeeklyLeagueSheet`, `RunReportSheet`, `SettingsSheet`, `RunSummaryModal`을 독립 컴포넌트로 분리해 관심사 분리(SoC) 및 가독성 대폭 개선
+- **레거시 데드 코드 & 미사용 의존성 정리**:
+  - 초기 프로토타입 잔재 파일 6개(`FogMap.jsx`, `fogStore.js`, `hexGrid.js`, `importers.js`, `landmarks.js`, `missions.js`) 삭제 및 공통 지리 유틸 `src/geo/geoUtils.js` 추출
+  - 미사용 패키지(`leaflet`, `exifr`) `package.json`에서 제거
+- **포트폴리오 문서 정비**:
+  - [README.md](./README.md) 전면 리뉴얼 (아키텍처, 폴더 구조, 핵심 트러블슈팅 4선)
+  - 면접 대비 & 학습 가이드 [docs/PORTFOLIO_INTERVIEW_GUIDE.md](./docs/PORTFOLIO_INTERVIEW_GUIDE.md) 작성
+
 ## [v2.7] - 2026-12-24
 ### Added & Polished (Watch GPX Import + Ultra-Clean Single-Row Dock)
 - **워치 러닝 기록 가져오기 (`.gpx`) (`src/geo/watchGpxImport.js`)**:
