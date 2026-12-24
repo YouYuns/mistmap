@@ -21,9 +21,14 @@ CREATE POLICY "Anyone can view polygon territories"
   ON public.polygon_territories FOR SELECT USING (true);
 
 DROP POLICY IF EXISTS "Authenticated users can claim polygons" ON public.polygon_territories;
-CREATE POLICY "Authenticated users can claim polygons"
-  ON public.polygon_territories FOR INSERT TO authenticated WITH CHECK (true);
+DROP POLICY IF EXISTS "Authenticated users can claim own polygons" ON public.polygon_territories;
+CREATE POLICY "Authenticated users can claim own polygons"
+  ON public.polygon_territories FOR INSERT TO authenticated
+  WITH CHECK (auth.uid()::text = owner_id);
 
 DROP POLICY IF EXISTS "Authenticated users can update polygons" ON public.polygon_territories;
-CREATE POLICY "Authenticated users can update polygons"
-  ON public.polygon_territories FOR UPDATE TO authenticated USING (true);
+DROP POLICY IF EXISTS "Authenticated users can update own polygons" ON public.polygon_territories;
+CREATE POLICY "Authenticated users can update own polygons"
+  ON public.polygon_territories FOR UPDATE TO authenticated
+  USING (auth.uid()::text = owner_id)
+  WITH CHECK (auth.uid()::text = owner_id);

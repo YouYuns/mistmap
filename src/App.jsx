@@ -76,9 +76,21 @@ import {
 const DEFAULT_POS = { lat: 37.5445, lng: 127.056 };
 const POLY_STORE_KEY = 'mistmap_poly_territories_v3';
 const RUNS_KEY = 'mistmap_poly_runs_v2';
+const LAST_POS_KEY = 'looprun_last_pos_v1';
 const LOCAL_UID_KEY = 'hexrun_local_uid';
 const ONBOARD_KEY = 'looprun_onboarded_v1';
 const NICKNAME_KEY = 'looprun_nickname_v1';
+
+function loadSavedPosition() {
+  try {
+    const raw = localStorage.getItem(LAST_POS_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (typeof p?.lat === 'number' && typeof p?.lng === 'number') return p;
+    }
+  } catch {}
+  return DEFAULT_POS;
+}
 
 function getLocalUid() {
   let id = localStorage.getItem(LOCAL_UID_KEY);
@@ -147,7 +159,7 @@ export default function App() {
 
   const [territories, setTerritories] = useState(() => loadWeeklyTerritories(weekKey));
   const [runHistory, setRunHistory] = useState(() => loadRunHistory());
-  const [position, setPosition] = useState(DEFAULT_POS);
+  const [position, setPosition] = useState(() => loadSavedPosition());
   const [placeName, setPlaceName] = useState('위치 확인 중');
   const [mapMode, setMapMode] = useState('street'); // 'street' (깔끔한 기본 지도) | 'satellite' (위성) | 'dark' (야간 다크)
   const [followUser, setFollowUser] = useState(true);
@@ -273,6 +285,43 @@ export default function App() {
       localStorage.setItem(POLY_STORE_KEY, JSON.stringify({ weekKey, list: territories }));
     } catch {}
   }, [territories, weekKey]);
+
+  useEffect(() => {
+    try {
+      if (position?.lat && position?.lng) {
+        localStorage.setItem(LAST_POS_KEY, JSON.stringify(position));
+      }
+    } catch {}
+  }, [position]);
+
+  // When user logs in, migrate any locally drawn territories to their real account & upload to Supabase!
+  useEffect(() => {
+    if (!user?.id) return;
+    const localUid = getLocalUid();
+    let migrated = [];
+    setTerritories((cur) => {
+      let changed = false;
+      const next = cur.map((t) => {
+        if (t.ownerId === localUid && !t.isSeed) {
+          changed = true;
+          const updated = {
+            ...t,
+            ownerId: user.id,
+            ownerName: myOwnerName,
+            color: MY_TERRITORY_COLOR,
+          };
+          migrated.push(updated);
+          return updated;
+        }
+        return t;
+      });
+      return changed ? next : cur;
+    });
+    if (migrated.length > 0) {
+      migrated.forEach((m) => insertPolygonTerritory(m));
+      showToast(`내 영토 ${migrated.length}개를 로그인 계정에 동기화했습니다`);
+    }
+  }, [user?.id]);
 
   // Auth & Realtime Multiplayer Sync
   useEffect(() => {
@@ -638,6 +687,9 @@ export default function App() {
         weekKey
       );
       setTerritories(result.territories);
+      try {
+        localStorage.setItem(POLY_STORE_KEY, JSON.stringify({ weekKey, list: result.territories }));
+      } catch {}
       claimedAreaM2 = result.claimedAreaM2;
       stolenAreaM2 = result.stolenAreaM2;
       stolenFrom = result.stolenFrom;
@@ -651,7 +703,11 @@ export default function App() {
       nextRank = updatedStandings.findIndex((r) => r.isMe) + 1;
 
       if (result.newTerritory && user) {
-        insertPolygonTerritory(result.newTerritory);
+        insertPolygonTerritory(result.newTerritory).then((res) => {
+          if (!res?.ok) {
+            showToast('로컬에 영토가 저장되었습니다 (클라우드 동기화 대기)');
+          }
+        });
       }
       fogSound.chest();
       voiceCoach.speak('러닝 완료! 새로운 영토가 확정되었습니다.');
@@ -962,9 +1018,16 @@ export default function App() {
               )}
             </div>
             <div className="flex items-center gap-1 text-[11px] text-[#6B7684] font-medium truncate">
+              {user && (
+                <span className="inline-flex items-center gap-1 text-[#6C5CE7] font-bold shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                  {myOwnerName}
+                </span>
+              )}
+              {user && <span className="text-[#D1D6DB]">·</span>}
               <span>{currentTier.name}</span>
               <span className="text-[#D1D6DB]">·</span>
-              <span className="truncate max-w-[105px]">{placeName}</span>
+              <span className="truncate max-w-[95px]">{placeName}</span>
             </div>
           </div>
           <ChevronRight className="w-4 h-4 text-[#B0B8C1] group-hover:text-[#6B7684] transition shrink-0" />

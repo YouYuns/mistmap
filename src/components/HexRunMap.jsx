@@ -77,14 +77,14 @@ function createInitialStyle(initialGeoJson, mapMode) {
           'raster-fade-duration': 120,
         },
       },
-      // 1. Territory Polygons
+      // 1. Territory Polygons (Vivid & Unmistakable on Street / Satellite / Dark)
       {
         id: 'poly-territories-fill',
         type: 'fill',
         source: 'poly-territories',
         paint: {
           'fill-color': ['get', 'color'],
-          'fill-opacity': ['case', ['==', ['get', 'isMine'], 1], 0.36, 0.26],
+          'fill-opacity': ['case', ['==', ['get', 'isMine'], 1], 0.44, 0.32],
         },
       },
       {
@@ -94,8 +94,8 @@ function createInitialStyle(initialGeoJson, mapMode) {
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
           'line-color': ['get', 'color'],
-          'line-width': ['case', ['==', ['get', 'isMine'], 1], 3.2, 2.4],
-          'line-opacity': 0.96,
+          'line-width': ['case', ['==', ['get', 'isMine'], 1], 3.6, 2.6],
+          'line-opacity': 0.98,
         },
       },
       // 2. Live Drawing Polygon Preview while Running
@@ -295,6 +295,13 @@ export default function HexRunMap({
     map.on('style.load', () => {
       styleReadyRef.current = true;
       syncGeoJson();
+    });
+
+    map.on('styledata', () => {
+      if (map.isStyleLoaded()) {
+        styleReadyRef.current = true;
+        syncGeoJson();
+      }
     });
 
     map.on('load', () => {
