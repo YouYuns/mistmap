@@ -349,10 +349,9 @@ export default function HexRunMap({
         const el = document.createElement('div');
         el.style.pointerEvents = 'none';
         el.innerHTML = `
-          <div style="display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:9999px;background:rgba(255,255,255,0.94);border:1px solid rgba(25,31,40,0.08);box-shadow:0 4px 14px rgba(25,31,40,0.12);white-space:nowrap;">
-            <span style="width:7px;height:7px;border-radius:9999px;background:${accent};"></span>
+          <div style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:9999px;background:rgba(255,255,255,0.9);backdrop-filter:blur(6px);border:1px solid rgba(25,31,40,0.06);box-shadow:0 2px 8px rgba(25,31,40,0.08);white-space:nowrap;">
+            <span style="width:6px;height:6px;border-radius:9999px;background:${accent};"></span>
             <span style="font-size:10px;font-weight:700;color:#191F28;letter-spacing:-0.02em;">${isMine ? '내 영토' : t.ownerName}</span>
-            <span style="font-size:9px;font-weight:600;color:#6B7684;">${formatArea(t.areaM2)}</span>
           </div>
         `;
         const marker = new Marker({ element: el }).setLngLat(center).addTo(map);

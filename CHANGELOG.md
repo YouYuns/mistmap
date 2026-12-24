@@ -2,6 +2,14 @@
 
 루프런(LOOPRUN)의 버전별 주요 업데이트 및 트러블슈팅 이력입니다.
 
+## [v2.7] - 2026-12-24
+### Added & Polished (Watch GPX Import + Ultra-Clean Single-Row Dock)
+- **워치 러닝 기록 가져오기 (`.gpx`) (`src/geo/watchGpxImport.js`)**:
+  - 갤럭시 워치(삼성 헬스) · 가민(Garmin Connect) · 스트라바(Strava) · 애플 워치에서 내보낸 GPX 트랙 파일을 업로드하면 속도 안티치트 검증 후 즉시 도형 영토로 점령 & 상대 영토 탈취 반영
+- **UI 미니멀리즘 극대화 (`src/App.jsx`, `src/components/HexRunMap.jsx`)**:
+  - 하단 대기 독을 **단일 행 슬림 필 독**으로 축소하고 목표 거리(`3K/5K/10K`)를 원탭 토글 배지로 통합해 지도 시야 극대화
+  - 지도 위 영토 라벨을 이름 중심의 컴팩트 미니 배지로 정돈해 도로 가독성 개선
+
 ## [v2.6] - 2026-12-23
 ### Polished (Real-World Runner Reliability & Retention)
 - **실전 GPS 정확도 필터 & 신호 강도 배지 (`src/geo/runGuard.js`, `src/App.jsx`)**:

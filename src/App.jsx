@@ -29,9 +29,11 @@ import {
   Swords,
   Trash2,
   Trophy,
+  Upload,
   User,
   Volume2,
   VolumeX,
+  Watch,
   X,
 } from 'lucide-react';
 import HexRunMap from './components/HexRunMap';
@@ -74,6 +76,7 @@ import {
 import { downloadRunShareCard } from './geo/shareCard';
 import { fogSound } from './geo/sound';
 import { voiceCoach } from './geo/voiceCoach';
+import { parseWatchGpxText } from './geo/watchGpxImport';
 import {
   broadcastRunnerPresence,
   fetchWeeklyPolygonTerritories,
@@ -195,6 +198,7 @@ export default function App() {
   const [runSummary, setRunSummary] = useState(null);
 
   const mapRef = useRef(null);
+  const gpxInputRef = useRef(null);
   const realtimeChannelRef = useRef(null);
   const watchIdRef = useRef(null);
   const wakeLockRef = useRef(null);
@@ -774,6 +778,89 @@ export default function App() {
     findMyLocationOnce(true);
   }, []);
 
+  const handleWatchGpxUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = parseWatchGpxText(text);
+      const built = buildPolygonFromRunPath(parsed.path);
+      if (!built) {
+        showToast('GPX 경로로 유효한 영토 도형을 만들 수 없습니다');
+        return;
+      }
+
+      const prevRank = myRank;
+      const result = claimPolygonTerritory(
+        territories,
+        built.geometry,
+        myOwnerId,
+        myOwnerName,
+        MY_TERRITORY_COLOR,
+        weekKey
+      );
+      setTerritories(result.territories);
+
+      const updatedStandings = buildWeeklyLeagueStandings(
+        result.territories,
+        myOwnerId,
+        myOwnerName,
+        leagueRivals
+      );
+      const nextRank = updatedStandings.findIndex((r) => r.isMe) + 1;
+
+      if (result.newTerritory && user) {
+        insertPolygonTerritory(result.newTerritory);
+      }
+
+      const center = getTerritoryCenter(built.geometry);
+      if (center) {
+        setFollowUser(false);
+        mapRef.current?.flyTo({
+          center: [center.lng, center.lat],
+          zoom: 15.2,
+          duration: 900,
+          essential: true,
+        });
+      }
+
+      const summary = {
+        id: Date.now(),
+        date: parsed.date,
+        placeName: `워치 연동 (${file.name.replace(/\.gpx$/i, '').slice(0, 14)})`,
+        distanceKm: parsed.distanceKm,
+        elapsedSec: parsed.elapsedSec,
+        kcal: Math.round(parsed.distanceKm * 65),
+        avgPace: parsed.avgPace,
+        claimedAreaM2: result.claimedAreaM2,
+        stolenAreaM2: result.stolenAreaM2,
+        stolenFrom: result.stolenFrom,
+        shapeType: built.shapeType,
+        prevRank,
+        nextRank,
+        tierName: currentTier.name,
+        splits: [],
+        path: sampleRunPath(parsed.path, 42),
+      };
+
+      setRunSummary(summary);
+      setRunHistory((prev) => {
+        const next = [summary, ...prev].slice(0, 30);
+        try {
+          localStorage.setItem(RUNS_KEY, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+      setShowSettings(false);
+      setShowHistory(false);
+      fogSound.chest();
+      showToast(`워치 기록 반영 완료! +${formatArea(result.claimedAreaM2)}`);
+    } catch (err) {
+      showToast(err?.message || 'GPX 파일을 처리하지 못했습니다');
+    }
+  };
+
   const resetAll = () => {
     if (!window.confirm('이번 주 영토와 러닝 기록을 초기화할까요?')) return;
     const fresh = seedRivalPolygonsAround(position.lat, position.lng, weekKey);
@@ -991,52 +1078,41 @@ export default function App() {
               </div>
             )}
 
-            {/* Unified Clean White Floating Dock (Goal + Start + League + History in ONE calm card) */}
-            <div className="p-2.5 rounded-[28px] bg-white/96 backdrop-blur-xl border border-[#191F28]/[0.06] shadow-[0_14px_42px_rgba(25,31,40,0.12)] space-y-2">
-              <div className="flex items-center justify-between px-1.5 pt-0.5">
-                <span className="text-[11px] font-bold text-[#8B95A1]">오늘 목표 거리</span>
-                <div className="inline-flex items-center p-0.5 rounded-full bg-[#F2F4F6]">
-                  {[3, 5, 10].map((km) => (
-                    <button
-                      key={km}
-                      onClick={() => setGoalKm(km)}
-                      className={`px-3 py-0.5 rounded-full text-[11px] font-bold tracking-tight transition ${
-                        goalKm === km
-                          ? 'bg-white text-[#191F28] shadow-xs'
-                          : 'text-[#6B7684] hover:text-[#191F28]'
-                      }`}
-                    >
-                      {km}K
-                    </button>
-                  ))}
-                </div>
-              </div>
+            {/* Ultra-Clean Single-Row Floating Pill Dock */}
+            <div className="flex items-center gap-2 p-2 rounded-[26px] bg-white/96 backdrop-blur-xl border border-[#191F28]/[0.06] shadow-[0_14px_42px_rgba(25,31,40,0.12)]">
+              <button
+                onClick={() => setShowLeague(true)}
+                className="w-13 h-13 rounded-[20px] bg-[#F7F8FA] hover:bg-[#EFF1F5] text-[#4E5968] flex flex-col items-center justify-center gap-0.5 active:scale-94 transition shrink-0"
+              >
+                <Trophy className="w-4 h-4 text-[#6C5CE7]" />
+                <span className="text-[10px] font-bold">리그</span>
+              </button>
 
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setShowLeague(true)}
-                  className="w-14 h-13 rounded-[20px] bg-[#F7F8FA] hover:bg-[#EFF1F5] text-[#4E5968] flex flex-col items-center justify-center gap-0.5 active:scale-94 transition shrink-0"
-                >
-                  <Trophy className="w-4 h-4 text-[#6C5CE7]" />
-                  <span className="text-[10px] font-bold">리그</span>
-                </button>
-
+              <div className="flex-1 flex items-center gap-1.5 h-13">
                 <button
                   onClick={triggerStartRun}
-                  className="flex-1 h-13 rounded-[20px] bg-[#6C5CE7] hover:bg-[#5B4CE6] text-white font-bold text-[15px] tracking-tight shadow-[0_8px_22px_rgba(108,92,231,0.3)] active:scale-[0.98] transition flex items-center justify-center gap-2"
+                  className="flex-1 h-full rounded-[20px] bg-[#6C5CE7] hover:bg-[#5B4CE6] text-white font-bold text-[15px] tracking-tight shadow-[0_8px_22px_rgba(108,92,231,0.28)] active:scale-[0.98] transition flex items-center justify-center gap-2"
                 >
                   <Play className="w-4 h-4 fill-white" />
-                  러닝 시작
+                  <span>러닝 시작</span>
                 </button>
-
                 <button
-                  onClick={() => setShowHistory(true)}
-                  className="w-14 h-13 rounded-[20px] bg-[#F7F8FA] hover:bg-[#EFF1F5] text-[#4E5968] flex flex-col items-center justify-center gap-0.5 active:scale-94 transition shrink-0"
+                  onClick={() => setGoalKm((g) => (g === 3 ? 5 : g === 5 ? 10 : 3))}
+                  className="w-11 h-full rounded-[18px] bg-[#F3F0FF] text-[#6C5CE7] font-extrabold text-[11px] flex flex-col items-center justify-center leading-tight active:scale-94 transition shrink-0"
+                  title="목표 거리 변경 (3K · 5K · 10K)"
                 >
-                  <History className="w-4 h-4 text-[#4E5968]" />
-                  <span className="text-[10px] font-bold">기록</span>
+                  <span className="text-[9px] font-semibold opacity-70">목표</span>
+                  <span>{goalKm}K</span>
                 </button>
               </div>
+
+              <button
+                onClick={() => setShowHistory(true)}
+                className="w-13 h-13 rounded-[20px] bg-[#F7F8FA] hover:bg-[#EFF1F5] text-[#4E5968] flex flex-col items-center justify-center gap-0.5 active:scale-94 transition shrink-0"
+              >
+                <History className="w-4 h-4 text-[#4E5968]" />
+                <span className="text-[10px] font-bold">기록</span>
+              </button>
             </div>
           </div>
         ) : (
@@ -1565,6 +1641,37 @@ export default function App() {
                 className="w-8 h-8 rounded-full bg-[#F2F4F6] text-[#6B7684] flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Hidden GPX file input for Watch Sync */}
+            <input
+              ref={gpxInputRef}
+              type="file"
+              accept=".gpx,application/gpx+xml,text/xml"
+              onChange={handleWatchGpxUpload}
+              className="hidden"
+            />
+
+            {/* Watch Sync Card (Galaxy Watch · Garmin · Strava · Apple Watch GPX) */}
+            <div className="rounded-2xl bg-[#F8F6FF] border border-[#6C5CE7]/15 p-4 mb-3">
+              <div className="flex items-start justify-between gap-2 mb-2.5">
+                <div>
+                  <div className="text-xs font-extrabold text-[#191F28] flex items-center gap-1.5">
+                    <Watch className="w-4 h-4 text-[#6C5CE7]" />
+                    워치 러닝 기록 가져오기 (.GPX)
+                  </div>
+                  <p className="text-[11px] text-[#6B7684] mt-0.5 leading-relaxed">
+                    갤럭시 워치(삼성 헬스) · 가민 · 스트라바 · 애플 워치에서 내보낸 GPX 파일을 올리면 바로 내 영토로 점령됩니다.
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => gpxInputRef.current?.click()}
+                className="w-full py-2.5 rounded-xl bg-[#6C5CE7] hover:bg-[#5B4CE6] text-white font-bold text-xs flex items-center justify-center gap-1.5 active:scale-98 transition"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                워치 GPX 파일 불러오기
               </button>
             </div>
 
