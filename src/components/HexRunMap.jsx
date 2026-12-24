@@ -303,8 +303,8 @@ export default function HexRunMap({
     });
 
     map.on('click', 'poly-territories-fill', (e) => {
-      const { simMode: s, isRunning: r, onTerritoryClick: cb, territories: curTerr } = propsRef.current;
-      if (s && r) return;
+      const { simMode: s, onTerritoryClick: cb, territories: curTerr } = propsRef.current;
+      if (s) return; // prioritize click-to-jog when indoor test mode is ON
       const feat = e.features?.[0];
       if (feat && cb) {
         const terrId = feat.properties.id;
@@ -314,8 +314,8 @@ export default function HexRunMap({
     });
 
     map.on('click', (e) => {
-      const { simMode: s, isRunning: r, onMapTapSim: cb } = propsRef.current;
-      if (s && r && cb) {
+      const { simMode: s, onMapTapSim: cb } = propsRef.current;
+      if (s && cb) {
         cb(e.lngLat.lat, e.lngLat.lng);
       }
     });
@@ -461,5 +461,10 @@ export default function HexRunMap({
     }
   }, [mapMode]);
 
-  return <div ref={containerRef} className="w-full h-full" />;
+  return (
+    <div
+      ref={containerRef}
+      className={`w-full h-full ${simMode ? 'cursor-crosshair' : ''}`}
+    />
+  );
 }

@@ -701,12 +701,18 @@ export default function App() {
   };
 
   const handleMapTapSim = (targetLat, targetLng) => {
-    if (!isRunning || !simMode || isPaused) return;
+    if (!simMode) return;
+    if (isPaused) {
+      setIsPaused(false);
+    }
+    if (!isRunning) {
+      beginRunTracking();
+    }
     if (simAnimRef.current) clearInterval(simAnimRef.current);
 
     const start = lastFixRef.current;
     const dist = haversineMeters(start.lat, start.lng, targetLat, targetLng);
-    const steps = Math.max(4, Math.min(24, Math.ceil(dist / 20)));
+    const steps = Math.max(6, Math.min(28, Math.ceil(dist / 18)));
     let step = 0;
 
     simAnimRef.current = setInterval(() => {
