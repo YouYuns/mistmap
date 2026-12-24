@@ -2,6 +2,12 @@
 
 루프런(LOOPRUN)의 버전별 주요 업데이트 및 트러블슈팅 이력입니다.
 
+## [v2.8.1] - 2026-12-24
+### Fixed & Upgraded (CartoDB `API KEY REQUIRED` Fix + Realistic Satellite Map)
+- **CartoDB `API key required` 타일 차단 완전 해결 (`src/components/HexRunMap.jsx`)**:
+  - 키 요구가 발생한 CartoDB 타일을 전면 제거하고, 100% 무료·무키 **Esri World Imagery(고해상도 사실적 위성 사진)** + **공식 OpenStreetMap(한글 도로·건물·공원)** + **야간 다크 모드** 3종 전환으로 교체
+  - 기본 지도를 사실적인 **위성 지도(`satellite`)**로 설정하고, 우측 상단 캡슐에서 `위성 · 일반 · 다크` 원탭 전환 지원
+
 ## [v2.8] - 2026-12-24
 ### Refactored & Documented (Portfolio-Grade Clean Architecture)
 - **컴포넌트 모듈화 리팩토링 (`src/App.jsx` → 4개 전용 컴포넌트 분리)**:

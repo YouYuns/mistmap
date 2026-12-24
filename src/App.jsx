@@ -10,12 +10,13 @@ import {
   History,
   Layers,
   LocateFixed,
+  Map as MapIcon,
   Moon,
   Pause,
   Play,
+  Satellite,
   SlidersHorizontal,
   Square,
-  Sun,
   Trophy,
   Volume2,
   VolumeX,
@@ -148,7 +149,7 @@ export default function App() {
   const [runHistory, setRunHistory] = useState(() => loadRunHistory());
   const [position, setPosition] = useState(DEFAULT_POS);
   const [placeName, setPlaceName] = useState('위치 확인 중');
-  const [darkMap, setDarkMap] = useState(false);
+  const [mapMode, setMapMode] = useState('satellite'); // 'satellite' (사실적 위성) | 'street' (일반 한글 지도) | 'dark' (야간 다크)
   const [followUser, setFollowUser] = useState(true);
   const [voiceEnabled, setVoiceEnabled] = useState(() => voiceCoach.enabled);
   const [toast, setToast] = useState(null);
@@ -903,7 +904,7 @@ export default function App() {
         runPath={runPath}
         livePreviewGeom={livePreview?.geometry || null}
         isRunning={isRunning}
-        darkMap={darkMap}
+        mapMode={mapMode}
         simMode={simMode}
         followUser={followUser}
         onUserDrag={() => setFollowUser(false)}
@@ -962,11 +963,27 @@ export default function App() {
             <LocateFixed className="w-[17px] h-[17px]" />
           </button>
           <button
-            onClick={() => setDarkMap((v) => !v)}
+            onClick={() => {
+              const next = mapMode === 'satellite' ? 'street' : mapMode === 'street' ? 'dark' : 'satellite';
+              setMapMode(next);
+              showToast(
+                next === 'satellite'
+                  ? '위성 지도 (사실적 항공뷰)'
+                  : next === 'street'
+                  ? '일반 지도 (한글 도로·지명)'
+                  : '야간 다크 지도'
+              );
+            }}
             className="w-10 h-10 text-[#4E5968] flex items-center justify-center active:bg-[#F2F4F6] transition"
-            title="지도 테마 전환"
+            title="지도 모드 전환 (위성 · 일반 · 다크)"
           >
-            {darkMap ? <Sun className="w-[17px] h-[17px]" /> : <Moon className="w-[17px] h-[17px]" />}
+            {mapMode === 'satellite' ? (
+              <Satellite className="w-[17px] h-[17px] text-[#6C5CE7]" />
+            ) : mapMode === 'street' ? (
+              <MapIcon className="w-[17px] h-[17px]" />
+            ) : (
+              <Moon className="w-[17px] h-[17px]" />
+            )}
           </button>
           <button
             onClick={() => setShowSettings(true)}

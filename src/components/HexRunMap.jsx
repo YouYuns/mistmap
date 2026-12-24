@@ -1,30 +1,25 @@
 import React, { useEffect, useRef } from 'react';
 import { Map as MapLibreMap, Marker } from 'maplibre-gl';
-import { formatArea, MY_TERRITORY_COLOR, polygonsToGeoJson } from '../geo/polygonTurf';
+import { MY_TERRITORY_COLOR, polygonsToGeoJson } from '../geo/polygonTurf';
 
-// Build initial MapLibre style with GeoJSON sources & layers baked in from frame 0!
-// This guarantees territories, live polygon preview, and run trail ALWAYS render immediately
-// without ever being blocked by slow remote raster tiles!
-function createInitialStyle(initialGeoJson, darkMap) {
+// 100% Free, Zero-API-Key, Reliable Map Sources:
+// - 'street': Official OpenStreetMap (Korean streets, subway, parks, buildings)
+// - 'satellite': Esri World Imagery (Ultra-realistic aerial/satellite photography)
+// - 'dark': Official OSM with sleek WebGL night-run filter
+function createInitialStyle(initialGeoJson, mapMode) {
   return {
     version: 8,
     sources: {
-      'carto-light': {
+      'osm-standard': {
         type: 'raster',
-        tiles: [
-          'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png',
-          'https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png',
-          'https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png',
-        ],
+        tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
         tileSize: 256,
         maxzoom: 19,
       },
-      'carto-dark': {
+      'esri-satellite': {
         type: 'raster',
         tiles: [
-          'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-          'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-          'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
         ],
         tileSize: 256,
         maxzoom: 19,
@@ -46,19 +41,41 @@ function createInitialStyle(initialGeoJson, darkMap) {
       {
         id: 'bg-fill',
         type: 'background',
-        paint: { 'background-color': darkMap ? '#0f1320' : '#f2f4f7' },
+        paint: { 'background-color': mapMode === 'dark' ? '#0f1320' : '#edf1f5' },
       },
       {
-        id: 'layer-light',
+        id: 'layer-street',
         type: 'raster',
-        source: 'carto-light',
-        paint: { 'raster-opacity': darkMap ? 0 : 1, 'raster-fade-duration': 120 },
+        source: 'osm-standard',
+        layout: { visibility: mapMode === 'street' ? 'visible' : 'none' },
+        paint: {
+          'raster-contrast': 0.08,
+          'raster-saturation': 0.1,
+          'raster-fade-duration': 120,
+        },
+      },
+      {
+        id: 'layer-satellite',
+        type: 'raster',
+        source: 'esri-satellite',
+        layout: { visibility: mapMode === 'satellite' ? 'visible' : 'none' },
+        paint: {
+          'raster-contrast': 0.06,
+          'raster-saturation': 0.08,
+          'raster-fade-duration': 120,
+        },
       },
       {
         id: 'layer-dark',
         type: 'raster',
-        source: 'carto-dark',
-        paint: { 'raster-opacity': darkMap ? 1 : 0, 'raster-fade-duration': 120 },
+        source: 'osm-standard',
+        layout: { visibility: mapMode === 'dark' ? 'visible' : 'none' },
+        paint: {
+          'raster-saturation': -0.7,
+          'raster-brightness-max': 0.42,
+          'raster-contrast': 0.25,
+          'raster-fade-duration': 120,
+        },
       },
       // 1. Territory Polygons
       {
@@ -67,7 +84,7 @@ function createInitialStyle(initialGeoJson, darkMap) {
         source: 'poly-territories',
         paint: {
           'fill-color': ['get', 'color'],
-          'fill-opacity': ['case', ['==', ['get', 'isMine'], 1], 0.34, 0.25],
+          'fill-opacity': ['case', ['==', ['get', 'isMine'], 1], 0.36, 0.26],
         },
       },
       {
@@ -77,8 +94,8 @@ function createInitialStyle(initialGeoJson, darkMap) {
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
           'line-color': ['get', 'color'],
-          'line-width': ['case', ['==', ['get', 'isMine'], 1], 3, 2.2],
-          'line-opacity': 0.95,
+          'line-width': ['case', ['==', ['get', 'isMine'], 1], 3.2, 2.4],
+          'line-opacity': 0.96,
         },
       },
       // 2. Live Drawing Polygon Preview while Running
@@ -88,7 +105,7 @@ function createInitialStyle(initialGeoJson, darkMap) {
         source: 'live-preview',
         paint: {
           'fill-color': MY_TERRITORY_COLOR,
-          'fill-opacity': 0.24,
+          'fill-opacity': 0.25,
         },
       },
       {
@@ -97,7 +114,7 @@ function createInitialStyle(initialGeoJson, darkMap) {
         source: 'live-preview',
         paint: {
           'line-color': MY_TERRITORY_COLOR,
-          'line-width': 2.5,
+          'line-width': 2.6,
           'line-dasharray': [3, 2],
           'line-opacity': 0.95,
         },
@@ -111,7 +128,7 @@ function createInitialStyle(initialGeoJson, darkMap) {
         paint: {
           'line-color': MY_TERRITORY_COLOR,
           'line-width': 10,
-          'line-opacity': 0.28,
+          'line-opacity': 0.3,
         },
       },
       {
@@ -120,8 +137,8 @@ function createInitialStyle(initialGeoJson, darkMap) {
         source: 'run-trail',
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': MY_TERRITORY_COLOR,
-          'line-width': 4,
+          'line-color': '#ffffff',
+          'line-width': 3.8,
           'line-opacity': 1,
         },
       },
@@ -159,7 +176,7 @@ export default function HexRunMap({
   runPath,
   livePreviewGeom = null,
   isRunning,
-  darkMap = false,
+  mapMode = 'street',
   simMode,
   followUser,
   onUserDrag,
@@ -186,7 +203,7 @@ export default function HexRunMap({
     myOwnerId,
     runPath,
     livePreviewGeom,
-    darkMap,
+    mapMode,
   });
 
   propsRef.current = {
@@ -199,7 +216,7 @@ export default function HexRunMap({
     myOwnerId,
     runPath,
     livePreviewGeom,
-    darkMap,
+    mapMode,
   };
 
   const syncGeoJson = () => {
@@ -252,7 +269,7 @@ export default function HexRunMap({
     const initialGeo = polygonsToGeoJson(propsRef.current.territories, propsRef.current.myOwnerId);
     const map = new MapLibreMap({
       container: containerRef.current,
-      style: createInitialStyle(initialGeo, propsRef.current.darkMap),
+      style: createInitialStyle(initialGeo, propsRef.current.mapMode),
       center: [position.lng, position.lat],
       zoom: 15.2,
       pitch: 0,
@@ -303,12 +320,11 @@ export default function HexRunMap({
       }
     });
 
-    // Clean WillU Violet-Indigo GPS pulse dot
     const runnerEl = document.createElement('div');
     runnerEl.innerHTML = `
       <div style="position:relative;width:34px;height:34px;display:flex;align-items:center;justify-content:center;pointer-events:none;">
-        <div style="position:absolute;inset:2px;border-radius:9999px;background:rgba(108,92,231,0.26);animation:ping 2s cubic-bezier(0,0,0.2,1) infinite;"></div>
-        <div style="width:16px;height:16px;border-radius:9999px;background:#6C5CE7;border:3px solid #ffffff;box-shadow:0 3px 12px rgba(108,92,231,0.55);"></div>
+        <div style="position:absolute;inset:2px;border-radius:9999px;background:rgba(108,92,231,0.28);animation:ping 2s cubic-bezier(0,0,0.2,1) infinite;"></div>
+        <div style="width:16px;height:16px;border-radius:9999px;background:#6C5CE7;border:3px solid #ffffff;box-shadow:0 3px 12px rgba(108,92,231,0.6);"></div>
       </div>
     `;
     userMarkerRef.current = new Marker({ element: runnerEl })
@@ -349,7 +365,7 @@ export default function HexRunMap({
         const el = document.createElement('div');
         el.style.pointerEvents = 'none';
         el.innerHTML = `
-          <div style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:9999px;background:rgba(255,255,255,0.9);backdrop-filter:blur(6px);border:1px solid rgba(25,31,40,0.06);box-shadow:0 2px 8px rgba(25,31,40,0.08);white-space:nowrap;">
+          <div style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:9999px;background:rgba(255,255,255,0.92);backdrop-filter:blur(6px);border:1px solid rgba(25,31,40,0.08);box-shadow:0 2px 8px rgba(25,31,40,0.12);white-space:nowrap;">
             <span style="width:6px;height:6px;border-radius:9999px;background:${accent};"></span>
             <span style="font-size:10px;font-weight:700;color:#191F28;letter-spacing:-0.02em;">${isMine ? '내 영토' : t.ownerName}</span>
           </div>
@@ -431,17 +447,19 @@ export default function HexRunMap({
     }
   }, [position, followUser]);
 
+  // Switch cleanly between Street (OSM), Satellite (Esri World Imagery), and Dark (OSM Night)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !styleReadyRef.current) return;
     try {
-      map.setPaintProperty('layer-dark', 'raster-opacity', darkMap ? 1 : 0);
-      map.setPaintProperty('layer-light', 'raster-opacity', darkMap ? 0 : 1);
-      map.setPaintProperty('bg-fill', 'background-color', darkMap ? '#0f1320' : '#f2f4f7');
+      map.setLayoutProperty('layer-street', 'visibility', mapMode === 'street' ? 'visible' : 'none');
+      map.setLayoutProperty('layer-satellite', 'visibility', mapMode === 'satellite' ? 'visible' : 'none');
+      map.setLayoutProperty('layer-dark', 'visibility', mapMode === 'dark' ? 'visible' : 'none');
+      map.setPaintProperty('bg-fill', 'background-color', mapMode === 'dark' ? '#0f1320' : '#edf1f5');
     } catch {
-      // ignore if style not ready
+      // ignore if style mid-load
     }
-  }, [darkMap]);
+  }, [mapMode]);
 
   return <div ref={containerRef} className="w-full h-full" />;
 }
