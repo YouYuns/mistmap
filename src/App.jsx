@@ -149,7 +149,7 @@ export default function App() {
   const [runHistory, setRunHistory] = useState(() => loadRunHistory());
   const [position, setPosition] = useState(DEFAULT_POS);
   const [placeName, setPlaceName] = useState('위치 확인 중');
-  const [mapMode, setMapMode] = useState('satellite'); // 'satellite' (사실적 위성) | 'street' (일반 한글 지도) | 'dark' (야간 다크)
+  const [mapMode, setMapMode] = useState('street'); // 'street' (깔끔한 기본 지도) | 'satellite' (위성) | 'dark' (야간 다크)
   const [followUser, setFollowUser] = useState(true);
   const [voiceEnabled, setVoiceEnabled] = useState(() => voiceCoach.enabled);
   const [toast, setToast] = useState(null);
@@ -729,32 +729,45 @@ export default function App() {
       return;
     }
     if (!silent) showToast('현재 위치를 찾는 중입니다');
+    const onSuccess = (pos) => {
+      const { latitude, longitude, accuracy } = pos.coords;
+      if (typeof accuracy === 'number') setGpsAccuracyM(accuracy);
+      setPosition({ lat: latitude, lng: longitude });
+      lastFixRef.current = { lat: latitude, lng: longitude, t: Date.now() };
+      reseedRivalsAtLocationIfNeeded(latitude, longitude);
+      maybeUpdatePlaceName(latitude, longitude, true);
+      mapRef.current?.flyTo({
+        center: [longitude, latitude],
+        zoom: 15.2,
+        duration: silent ? 500 : 850,
+        essential: true,
+      });
+      if (!silent) showToast('현재 위치로 이동했습니다');
+    };
+    const onFail = (err) => {
+      setPlaceName('위치 권한 필요');
+      if (!silent) {
+        showToast(
+          err.code === 1
+            ? '위치 권한이 차단되어 있습니다'
+            : '위치를 찾지 못했습니다. GPS를 확인해 주세요'
+        );
+      }
+    };
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const { latitude, longitude } = pos.coords;
-        setPosition({ lat: latitude, lng: longitude });
-        lastFixRef.current = { lat: latitude, lng: longitude, t: Date.now() };
-        reseedRivalsAtLocationIfNeeded(latitude, longitude);
-        maybeUpdatePlaceName(latitude, longitude, true);
-        mapRef.current?.flyTo({
-          center: [longitude, latitude],
-          zoom: 15.2,
-          duration: silent ? 500 : 850,
-          essential: true,
-        });
-        if (!silent) showToast('현재 위치로 이동했습니다');
-      },
+      onSuccess,
       (err) => {
-        setPlaceName('위치 권한 필요');
-        if (!silent) {
-          showToast(
-            err.code === 1
-              ? '위치 권한이 차단되어 있습니다'
-              : '위치를 찾지 못했습니다. GPS를 확인해 주세요'
-          );
+        if (err.code === 1) {
+          onFail(err);
+        } else {
+          navigator.geolocation.getCurrentPosition(onSuccess, onFail, {
+            enableHighAccuracy: false,
+            maximumAge: 60000,
+            timeout: 7000,
+          });
         }
       },
-      { enableHighAccuracy: false, maximumAge: 60000, timeout: 8000 }
+      { enableHighAccuracy: true, maximumAge: 10000, timeout: 5000 }
     );
   };
 
